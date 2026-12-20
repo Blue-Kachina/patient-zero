@@ -18,7 +18,8 @@
                   libsamplerate (BSD-2-Clause), obs-plugintemplate (GPL-2.0 text),
                   VSTGUI (BSD-3-Clause, when the sender is built with the R4 editor)
        dependencies.lock.json, BUILD-RECORD.json (commit, toolchain, hashes, imports, IDs),
-       INSTALL.md, RELEASE-NOTES.md (from docs\release\), SHA256SUMS.txt
+       INSTALL.md, RELEASE-NOTES.md (from docs\release\), SHA256SUMS.txt,
+       Setup-PatientZero.ps1 with Install.cmd, Uninstall.cmd and Restore.cmd (from tools\release\)
      plus a corresponding-source ZIP (git archive of the same commit) and a separate symbols ZIP
      that is NOT part of the deliverable.
   Never writes outside the repository's out\ folder. Installs nothing. Signs nothing.
@@ -121,6 +122,12 @@ $docsDir = if ($DocsFrom) { (Resolve-Path $DocsFrom).Path } else { Join-Path $sr
 foreach ($doc in 'INSTALL.md', 'RELEASE-NOTES.md') {
     $p = Join-Path $docsDir $doc
     if (-not (Test-Path $p)) { throw "missing $doc in $docsDir" }
+    Copy-Item $p $stage
+}
+# Install/uninstall/rollback script and its double-click wrappers, from the same commit.
+foreach ($f in 'Setup-PatientZero.ps1', 'Install.cmd', 'Uninstall.cmd', 'Restore.cmd') {
+    $p = Join-Path $src "tools\release\$f"
+    if (-not (Test-Path $p)) { throw "missing tools\release\$f in $short (the setup script was added after this commit)" }
     Copy-Item $p $stage
 }
 

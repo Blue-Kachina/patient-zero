@@ -4,3 +4,5 @@
 *.bin binary
 *.wav binary
 *.zip binary
+# Batch files run by cmd.exe need CRLF.
+*.cmd text eol=crlf

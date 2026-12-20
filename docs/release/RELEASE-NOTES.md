@@ -45,6 +45,7 @@ harness that loads the real VST3 into the Steinberg SDK host. Cubase-specific ga
 
 - At a 44.1 kHz OBS the recording passes through two rate converters (the source's, then OBS's). 48 kHz OBS avoids the second one.
 - The binaries are unsigned. Windows SmartScreen or antivirus tools may warn.
+- Install, rollback and uninstall are done by `Install.cmd`, `Restore.cmd` and `Uninstall.cmd` (a PowerShell script, not an installer). They are tested in isolated folders on Windows PowerShell 5.1 and PowerShell 7. The administrator (UAC) relaunch for `%ProgramData%` is not yet tested on a real install.
 - Both plug-ins need the Microsoft Visual C++ 2015–2022 x64 runtime. Cubase and OBS install it.
 - In one of two 2-hour soaks, the receiver re-anchored its timing five times, in four separate one-second samples. Each time OBS's own audio
   thread also missed ticks, which points to a system-wide stall of about 50 ms. A re-anchor is a short

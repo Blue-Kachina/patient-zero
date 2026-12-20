@@ -837,6 +837,33 @@ None beyond reading the repository. Nothing was built or tested.
 
 **Next.** M8 waits for M7 qualification unless the owner overrides. First M8 step: `sb::TransportFollow` with `test_transport_follow` (portable, no hosts).
 
+### Session 17 · 20 December 2026 · Install, rollback and uninstall script (M7 packaging)
+
+**Intended outcome.** Owner choice: an install script instead of a GUI installer. One script that installs both halves in the documented places, refuses unsafe states, keeps the previous version and can undo itself, packaged with the release.
+
+#### Changes
+
+- New `tools/release/Setup-PatientZero.ps1` (Windows PowerShell 5.1 compatible) with `-Action Install|Restore|Uninstall`, plus `Install.cmd`, `Restore.cmd` and `Uninstall.cmd` wrappers (`.gitattributes`: `*.cmd` keeps CRLF). Install verifies the files against `SHA256SUMS.txt`, refuses while Cubase, Nuendo, OBS or the OBS VST3 scanner runs, and finds other copies (`patient-zero.vst3`, `streambridge-send.vst3`, `patient-zero-obs`, `streambridge-obs`, either DLL) in the VST3 and OBS folders. It moves those aside only on approval. It backs up the installed version to `%LOCALAPPDATA%\PatientZero\backup\<time>-install` (outside every scanned folder), copies through a `.pz-partial` sibling and a rename, checks the copied hashes, rolls back on failure and writes `%LOCALAPPDATA%\PatientZero\installed.json`. It deletes only paths whose leaf is one of the product names. A folder that needs administrator rights causes one UAC relaunch of the same script with the already resolved per-user paths. It supports `-PortableObs`, `-SkipVst3`, `-SkipObs`, `-DryRun` and `-NoElevate`.
+- New `tests/release/Test-SetupPatientZero.ps1`: 13 isolated cases (dry run, fresh install, upgrade with backup, restore, old copies blocked, old copies moved and restored, damaged package, running host via a renamed `cmd.exe` as `obs64.exe`, unwritable target with `-NoElevate`, tampered backup record, uninstall leaves unrelated plug-ins, repeat uninstall, portable layout). Every path is under `out\test-setup-*`.
+- `tools/scripts/New-ReleaseStage.ps1` stages the script and wrappers at the package root, so `SHA256SUMS.txt` covers them. `docs/release/INSTALL.md` leads with the script and keeps the manual steps. `RELEASE-NOTES.md` lists it under known issues and limits.
+
+#### Commands run
+
+- `pwsh tests/release/Test-SetupPatientZero.ps1 -Shell powershell.exe` and `-Shell pwsh`: **PASS** (13 cases each).
+- The same with `-Package out\m7\wt\out\release\patient-zero-0.1.0-win-x64` (the real staged pre-R5 package, layout and checksums only): **PASS**.
+
+#### Found and fixed during the tests
+
+- The first upgrade run failed: renaming the freshly copied OBS module folder returned "access denied", most likely because an antivirus scan held the new DLL open. The rollback hit the same lock. Rename, delete and file copy now retry for up to about 10 s, and a `.pz-partial` folder is always removed on failure.
+- With `-SkipObs` the old-copy search still read the real `%ProgramData%` OBS plug-in folder. It was read only and nothing changed. The search now covers only the halves being installed, and the test passes isolated scan folders for both.
+
+#### Not covered
+
+- The UAC relaunch and the interactive y/N prompt have not been run. The first real install by the owner covers both.
+- The staged ZIP in `out/m7/wt/out/release` predates R5 and this script. A new stage from the current commit is needed before distribution.
+
+**Next.** Re-stage from this commit with `pwsh tools/scripts/New-ReleaseStage.ps1`, run the setup tests against it with `-Package`, then the owner installs with `Install.cmd`. That run replaces the hand-copied files.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome
