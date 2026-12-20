@@ -62,9 +62,13 @@ SB_TEST(m6_transition_log_is_queued_throttled_and_never_written_by_the_worker) {
     SB_REQUIRE(engine.start());
     engine.set_active(true);
     // No publisher on G: route flips produce OFF <-> WAIT transitions. Nobody consumes the log.
+    // Wait until the worker has seen each flip. A fixed sleep made this depend on the system timer
+    // resolution: at 15.6 ms every flip was seen, but with 1 ms resolution (raised by another
+    // process) flips outran the 10 ms tick and too few transitions happened.
     for (int i = 0; i < 200; ++i) {
-        engine.set_route(i % 2 ? 0u : 7u);
-        std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        const bool off = i % 2 != 0;
+        engine.set_route(off ? 0u : 7u);
+        SB_REQUIRE(eventually([&] { return engine.snapshot().status == (off ? RxStatus::off : RxStatus::wait); }));
     }
     engine.set_route(7);
     SB_CHECK(eventually([&] { return engine.snapshot().status == RxStatus::wait; }));
