@@ -1121,6 +1121,19 @@ The owner accepted R9 (master plan [15](../docs/15-r9-master-plan.md), dock plan
 
 **Next.** On the owner's word: commit, then run `pwsh tools/scripts/Invoke-M9PanelTrial.ps1` and `pwsh tools/scripts/Invoke-M8SplitTrial.ps1` on both portable hosts while the screen is free, then stage and install. The owner trial adds two sources in Program, a scene switch mid-take, an export with split on, and follow switched off mid-take ([15 · Order and checks](../docs/15-r9-master-plan.md#order-and-checks)).
 
+### Session 27b · 20 December 2026 · R9 release staged and installed
+
+The owner asked to push and install. No OBS window trial was run (owner's constraint).
+
+| Command | Exit | Result |
+|---|---|---|
+| `git push origin m7-qualification` | 0 | `fd77e73..db94345` |
+| `tools/scripts/New-ReleaseStage.ps1` | 0 | Clean build of `db94345`; validator 2/2; the staged `INSTALL.md` has the gear-popover steps |
+| `Test-SetupPatientZero.ps1 -Package …`, pwsh and Windows PowerShell | 0 | PASS |
+| `Setup-PatientZero.ps1 -Action Install -Follow -Panel -DryRun`, then without `-DryRun` (Cubase and OBS closed) | 0 | 8 files verified. The installed OBS module, locale, companion, panel and the 4 VST3 bundle files match the package. Previous install backed up as `20261220-151254-install` |
+
+**Not run.** `Invoke-M9PanelTrial.ps1` and `Invoke-M8SplitTrial.ps1` (OBS windows). The owner turns follow on once in the dock's gear popover: the old per-source tick is not carried over.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome
