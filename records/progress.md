@@ -1082,6 +1082,11 @@ The owner asked for the R8 option in the OBS dock and proper user instructions f
 | `cmake --build --preset windows-x64-local` (adapters/obs) | 0 | All three modules at /W4 /WX |
 | Read the owner's OBS profile `basic.ini` (read-only) | – | `Mode=Advanced`, `RecType=Standard`, `RecSplitFile=true`, `RecSplitFileType=Manual`: the panel's check would read "ready" for the setup that split correctly in M8-O3 |
 
+| `git commit`, `git push` | 0 | `5f84a6f`, `c45cb8e..5f84a6f` |
+| `tools/scripts/New-ReleaseStage.ps1` | 0 | Clean build of `5f84a6f`; validator 2/2; the staged `INSTALL.md` has the split steps |
+| `Test-SetupPatientZero.ps1 -Package …`, both shells | 0 | PASS |
+| `Setup-PatientZero.ps1 -Action Install -Follow -Panel -DryRun`, then without `-DryRun` (Cubase and OBS closed) | 0 | 8 files verified; the installed VST3, OBS module, companion and panel match the package. The previous install (`ce0bb90`) is in the `20261220-133337-install` backup |
+
 **Not run.** `Invoke-M9PanelTrial.ps1` and `Invoke-M8SplitTrial.ps1` open OBS windows (owner's constraint). The new switch's painting and the warning line have not been seen in OBS.
 
 ### Add an entry per implementation session
