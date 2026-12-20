@@ -955,6 +955,24 @@ The owner tested the installed `408a9b1` release live and reported it works ("It
 
 **Next.** On the next session, the owner tries record, cycle, a manual recording and a real-time export, and closes OBS once with the box ticked. Claude reads the log for those.
 
+### Session 21b · 20 December 2026 · CI fixed: pinned libsamplerate fetch
+
+**Cause.** Every `windows-core` run had failed at the first configure since `sb-src` was added: `third_party/` is gitignored, so a CI checkout has no libsamplerate source (`converter/CMakeLists.txt` FATAL_ERROR). It built locally only because the workstation has the pinned clone.
+
+**Changes.** `.github/workflows/windows-core.yml` gains a step before configure: it reads `dependencies.libsamplerate` from `cmake/dependencies.lock.json`, shallow-clones tag `0.2.2` with `core.autocrlf=true` (the locked `license_sha256` is of the CRLF `COPYING`), and fails unless the commit and the `COPYING` SHA-256 match the lock. No pins are copied into the workflow.
+
+**Commands run.**
+
+| Command | Exit | Result |
+|---|---|---|
+| Local check of the lock's commit and `COPYING` hash against `third_party/libsamplerate` | 0 | Both match |
+| `git commit`, `git push` | 0 | `1d9f59f` |
+| GitHub Actions `windows-core` run 50651036086 (windows-2022) | 0 | PASS in 7m40s. Fetch verified `c96f5e3`. RelWithDebInfo CTest 21/21, ASan CTest 20/20, fixtures unchanged |
+
+**Not run.** `main` still has the failing run; it gets the fix only when this branch merges. The runner warns that `actions/checkout@v4` and `actions/setup-python@v5` target the deprecated Node.js 20.
+
+**Next.** Unchanged from Session 21.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome
