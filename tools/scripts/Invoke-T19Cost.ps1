@@ -61,7 +61,7 @@ foreach ($b in $Blocks) {
         $ok = $h.ExitCode -eq 0 -and $i -and $s -and $s.null_mismatch -eq 0 -and $s.process_errors -eq 0
         $row = [pscustomobject]@{
             block = $b; condition = $c; calls = $i.calls; p50_us = $i.cost_p50_us; p99_us = $i.cost_p99_us; p999_us = $i.cost_p999_us
-            max_us = [math]::Round($i.process_max_us, 1); probe_us = $i.probe_overhead_us; over_1ms = $i.process_over_1ms
+            max_us = [math]::Round($i.process_max_us, 1); probe_us = $i.probe_overhead_us; over_1ms = $i.process_over_1ms; busy_max_us = [math]::Round([double]$i.busy_max_us, 1)
             late_blocks = $s.late_blocks; period_us = [math]::Round($period, 1)
             p999_pct_of_period = if ($i) { [math]::Round(100.0 * ([double]$i.cost_p999_us - [double]$i.probe_overhead_us) / $period, 2) } else { $null }
             bit_exact = $ok

@@ -2,7 +2,7 @@
 
 [Start](../README.md) / [Milestones](../docs/08-delivery.md) / [Trial form](trial-template.md)
 
-**Next action** · M7 (soak, A/V calibration, installation, notices and rollback; see [08](../docs/08-delivery.md)). The product is now Patient Zero by Otitis Media ([R3](../docs/01-product.md#decision-log--revisions), Session 12). A first manual Cubase smoke pass passed (Session 11, user-operated, 2026-12-19). Still open: the measured Cubase drills (T09/T10 null test and callback timing, T11 recording with `audio_check.py`), a longer independent-clock run, real system sleep and device hot-remove (T18 lab), and an OBS trial of the Session 10 receiver changes. First commands: `ctest --test-dir out/ipc -C RelWithDebInfo -LE long`, `ctest --preset core-win-x64-asan -E clock_harness`, `ctest --test-dir out/send -C Release`, `pwsh tools/scripts/Invoke-ObsM3aTrial.ps1`, `pwsh tools/scripts/Invoke-M4Trial.ps1`.
+**Next action** · M7 operator gates in Cubase, using [the operator runbook](m7-operator-runbook.md): T09/T10 null test and callback timing, the Specimen editor in Cubase, T11 recorded drill, T19 Audio Performance meter, T20 on the primary configuration with a real interface clock, T21 A/V calibration, and the `%ProgramData%` install check. Harness-level M7 is done (Session 14, [trial records](m7-trials.md)); the staged, unsigned 0.1.0 package is in `out/release/`. Open engineering items: one unexplained failure of `ipc_m3a-publisher-restart` and `ipc_m5-rates` (not reproduced in 7 later runs), and run 1 of the 2-hour soak (5 re-anchors during machine-wide stalls). First commands: `ctest --test-dir out/ipc -C RelWithDebInfo -LE long`, `ctest --test-dir out/send -C Release`, `pwsh tools/scripts/Invoke-T20Soak.ps1`.
 
 | Gate | Status | Required proof |
 |---|---|---|
@@ -15,7 +15,7 @@
 | M4 | PASS (harness: real VST3 in SDK host → real source in portable OBS 33.0.3 and 33.1.0-beta1) · Cubase → portable OBS live path PASS by ear (Session 11) · T11 recorded drill in Cubase NOT RUN | T11 drill twice per host (second after "reopen" of both sides): all 4 recordings pass `audio_check.py` (12/12 bursts, 0 ms spacing error, −20.0 dBFS, other tone ≤ −108 dBc). OBS closed during playback each take: monitor path bit-exact, no `process` call over 1 ms (max 199 µs) |
 | M5 | PASS (fake clock, real processes on one QPC, portable OBS 33.0.3 and 33.1.0-beta1) · real independent clocks: one ~6 min Cubase run settled to 0.0 ppm with zero faults (Session 11), too close to prove correction against a truly independent clock; longer run OPEN | libsamplerate 0.2.2 SINC_MEDIUM, one persistent stereo state per source. T13: 60/60 cases with linear and with libsamplerate, worst last-30-s mean within 6.5 ppm of injected; negative control starves. T14 pauses/steps/±1000 ppm/1% loss/route swap. T15 44.1/48/96: gain error 0.0000 dB 50 Hz–15 kHz, no leakage, modulation residual −115 dB. T16 short events after suspension and with zero blocks. Process trials 150 s at 44.1/48/96 kHz: correction within 1.9 ppm of injected, levels within 0.002 dB, other tone −106 dBc. OBS: tones at all three sender rates, filter −5.999 dB, T08 and T11 recordings pass `audio_check.py`. Quiet-time rule revised (decision R1) |
 | M6 | PASS (engine level: real processes on one machine; portable OBS 33.0.3 and 33.1.0-beta1; SDK host) · Cubase status and duplicate "Route in use" seen by the user (Session 11) · real system sleep, device hot-remove and audio-engine reset NOT RUN | T17 four simultaneous routes: own tones within 0.1 dB, every other route's tone ≤ −93.6 dBc. The duplicate sender is refused, a receiver hopping onto a held route sees BUSY without takeover, and a publisher removed and restarted is reattached. T18 receiver frozen 5 s resumes 5.06 s ahead (no old queued audio); both frozen, rate changes 48→44.1→96 kHz. Injected mapping errors are all visible and never replayed, and recover. A 97-change route storm passes under ASan. Idle CPU is flat (≈4 Mcycles/s from 5 s to 60 s of waiting). 48-frame fades on the converted path. Read-only sender Status parameter (R2) and an OBS diagnostics block |
-| M7 | NOT STARTED | Soak, A/V calibration, installation, notices and rollback |
+| M7 | Harness level PASS · Cubase gates PENDING (T09–T11 measured, T19 in Cubase, T20 primary config, T21, editor in Cubase, `%ProgramData%` install) | T20: 2-hour soak at 48k/128 with x264 encoding, run 2 clean (run 1: 5 re-anchors during machine-wide stalls); 15-minute trials at 44.1k/128, 96k/128, 48k/64, 48k/256, 48k/512 clean. T19 (SDK host): worst p99.9 0.56 % of the block period, busy max 35 µs. T22 on 33.0.3 and 33.1.0-beta1: upgrade, both start orders, header fixtures, rollback, uninstall. Staged unsigned ZIP with notices, lockfile, build record and checksums. [Records](m7-trials.md) |
 
 ### Reference baseline · 19 December 2026
 
@@ -727,6 +727,50 @@ Logs and snapshots: `out/editor/` (not in Git).
 - Capture-path qualification (M7) is still open, and R4 does not change it.
 
 **Next.** Install `out/send/VST3/Release/patient-zero.vst3` by hand (replacing the earlier copy, with Cubase closed) and check the editor in Cubase. Then M7 as before.
+
+### Session 14 · 20 December 2026 · M7 qualify and package (harness level)
+
+**Commits.** `d24b446` (R3 rename, committed this session from rename-only hunks), then `dc164c2` (R4 editor, by the design agent), then `58327e1` (M7 tooling), then this session's records commit. All are on local branch `m7-qualification`. No remote is configured, so nothing was pushed. **Intended outcome.** Run every M7 gate that does not need Cubase, stage the release, and prepare the Cubase gates for the operator. Owner's choices: Cubase gates prepared and marked PENDING; a 2-hour-plus soak; a stable-only staged ZIP (OBS 33.0.3, unsigned, no installer); the 33.1.0 beta listed as harness-tested only.
+
+#### Changes
+
+- `tools/probes/obs-m3a-driver/driver-main.c`: soak mode (`SB_DRV_MODE=soak`). It adds a private colour canvas, x264/AAC/MKV encoding, and a per-second CSV trace with counters, queue, ppm, lateness, CPU, memory, handles, threads, and lagged and dropped frames. It also adds a time-critical 1 ms waitable-timer **stall probe** (diagnostic only; no global timer change) and an attribution line that links re-anchors to machine stalls.
+- `tools/vst3host/sb_vst3_host.cpp`: a per-call cost histogram (p50/p99/p99.9), QPC probe overhead, and **thread-cycle busy time** (`QueryThreadCycleTime`). The new busy time separates pre-emption of the harness thread from work done inside `process()`.
+- `tools/ipc/sb_publish.cpp`: test-only `--poke OFF:WIDTH:VAL` header mutation after creation (T22 fixtures).
+- New scripts in `tools/scripts/`: `Invoke-T20Soak.ps1`, `Invoke-T19Cost.ps1`, `Invoke-T22Upgrade.ps1` and `New-ReleaseStage.ps1` (an isolated clean worktree build, a staged ZIP, the source ZIP, a local-only symbols ZIP, notices, `BUILD-RECORD.json` and checksums).
+- New docs: `docs/release/INSTALL.md` and `docs/release/RELEASE-NOTES.md` (populated from measured data), plus `records/m7-operator-runbook.md` and `records/m7-trials.md`.
+- Product source is unchanged by M7. No interop, ID, state or fixture change.
+
+#### Commands run (worktree on `m7-qualification`) and outcomes
+
+| Command | Exit | Result |
+|---|---|---|
+| `ctest --preset core-win-x64` (at `d24b446`) | 0 | 20/20 |
+| `cmake -S adapters/vst3 -B out/send …`; `cmake --build out/send --config Release --parallel`; `ctest --test-dir out/send -C Release` (at `dc164c2` + tooling) | 0 | Validator 47/0; 12/12 |
+| `pwsh tools/scripts/Invoke-ObsM3aTrial.ps1` (33.0.3, first run after the Session 10 receiver changes) | 0 | PASS |
+| `pwsh tools/scripts/Invoke-T20Soak.ps1` (2 h, 48k/128, run 1, `d24b446` sender) | 1 | **FAIL**: 5 re-anchors during OBS audio-thread stalls, 1 suspected starvation with a 5 ms pad, 256 wall-clock `process()` calls over 1 ms |
+| `pwsh tools/scripts/New-ReleaseStage.ps1 -Revision 58327e1` | 0 | Clean build; validator 47/0 and 2/2 validator tests; dependency checks passed; ZIPs and checksums in `out/release/` |
+| `pwsh tools/scripts/Invoke-T22Upgrade.ps1 …` (33.0.3), first and second attempts | 1, 1 | Script oracle errors for fixture cases 5–6 (see trial record); fixed |
+| same, third attempt (33.0.3), then 33.1.0-beta1 | 0, 0 | **PASS** on both hosts |
+| `Invoke-T20Soak.ps1` (2 h, run 2, editor build, stall probe) | 1 | Receiver **PASS** (no faults, no re-anchors, worst machine stall 15.3 ms). Failed only the old wall-clock 1 ms `process()` gate (202 calls) |
+| `Invoke-T20Soak.ps1 -Seconds 900 -Rate R -Block B` for 44.1k/128, 96k/128, 48k/64, 48k/256, 48k/512 | 0 ×5 | **PASS**. Every wall-clock call over 1 ms was busy for ≤ 19 µs (pre-empted); busy max 31 µs |
+| `pwsh tools/scripts/Invoke-T19Cost.ps1` | 0 | **PASS** (harness). Worst p99.9 0.56 % of the block period; bit-exact in all 16 runs |
+| `Invoke-ObsM3aTrial.ps1` and `Invoke-M4Trial.ps1` on 33.0.3 and 33.1.0-beta1 | 0 ×4 | PASS |
+| `ctest --test-dir out/ipc -C RelWithDebInfo -LE long` | 8 | 53/55: `ipc_m3a-publisher-restart` and `ipc_m5-rates` failed. The run started right after the beta M4 trial; the failure output was lost when re-runs overwrote it |
+| same, re-run; then those two with `--repeat until-fail:5` | 0, 0 | 55/55; 5/5 each. Not reproduced |
+
+Gate change (stated, not silent): the T20 script's sender check now gates on **busy** time (thread cycles) under 1 ms and reports wall-clock pre-emptions next to it. The old wall-clock check was my own addition, carried over from M4; docs/09 T20 does not define it. On a normal-priority harness thread it measures Windows scheduling, not the plug-in.
+
+Evidence: `out/m7/` and `out/release/` (not in Git; MKV recordings are about 5.3 GB per 2 h, synthetic).
+
+#### Not covered / PENDING
+
+- Every Cubase gate in the runbook. A real interface clock for T20. T21. The `%ProgramData%` install. The editor in Cubase.
+- T22 fixture cases 5–6 never reached a live receiver; they are covered by core fixture tests only.
+- Run 1's re-anchors are attributed to machine-wide stalls by correlation only.
+- The intermittent ipc failure above.
+
+**Next.** Operator: follow `records/m7-operator-runbook.md` with the staged package. Engineering: if a re-anchor appears again with the stall probe quiet, reproduce it with `Invoke-T20Soak.ps1` and add a fault-injection test. Re-run the ipc suite several times after an OBS trial to try to reproduce the intermittent failure.
 
 ### Add an entry per implementation session
 

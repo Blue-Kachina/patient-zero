@@ -251,16 +251,28 @@ foreach ($c in $cases) {
     $p = Start-Process -FilePath $publish -ArgumentList @('--route', 'A', '--rate', '48000', '--block', '128', '--seconds', '6', '--json', '--poke', "$($c.offset):$($c.width):$($c.value)") `
         -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $ev "publish-$tag.jsonl") -RedirectStandardError (Join-Path $ev "publish-$tag.err.txt")
     $null = $p.Handle
-    $maxRead = 0; $sawWriter = $false
+    # Oracle: the fixture's mapping exists and the read cursor never
+    # moves off the value the fixture left (case 6 plants 258 there on purpose). A publisher that
+    # refuses its own poked header at once (cases 5-6) still created the mapping; its "ready" line
+    # proves that, and a reader can only consume while it runs. The reader lease is not an oracle:
+    # an active receiver holds it while it waits on the vector.
+    $sawWriter = $false; $sawReader = $false; $cursors = [System.Collections.Generic.HashSet[string]]::new()
     for ($k = 0; $k -lt 20; $k++) {
         Start-Sleep -Milliseconds 250
         $x = Get-Inspect $newInspect
         if ($x.writer_lease_object) { $sawWriter = $true }
-        if ($null -ne $x.read_cursor -and [uint64]$x.read_cursor -gt $maxRead) { $maxRead = [uint64]$x.read_cursor }
+        if ($x.reader_lease_object) { $sawReader = $true }
+        if ($null -ne $x.read_cursor -and $x.state -ne 'absent') { [void]$cursors.Add([string]$x.read_cursor) }
     }
     [void]$p.WaitForExit(15000)
-    $poked = Get-Content (Join-Path $ev "publish-$tag.jsonl") | Where-Object { $_ -like '*"poked"*' }
-    Check ($sawWriter -and $poked -and $maxRead -eq 0) "$tag (offset $($c.offset), width $($c.width), value $($c.value)) published and never consumed"
+    $lines = @(Get-Content (Join-Path $ev "publish-$tag.jsonl") | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } })
+    $poked = $lines | Where-Object event -eq 'poked'
+    $ready = $lines | Where-Object event -eq 'ready'
+    $fault = $lines | Where-Object { $_.event -eq 'fault' }
+    $planted = if ($c.offset -eq 192) { [string]$c.value } else { '0' }
+    $moved = @($cursors | Where-Object { $_ -ne $planted }).Count
+    Write-Host ("  {0}: writer seen {1}, publisher fault {2}, reader lease {3}, read cursors seen [{4}]" -f $tag, $sawWriter, [bool]$fault, $sawReader, ($cursors -join ','))
+    Check ($poked -and $ready -and ($sawWriter -or $fault) -and $moved -eq 0) "$tag (offset $($c.offset), width $($c.width), value $($c.value)) published and never consumed"
     Start-Sleep -Seconds 1
 }
 $p = Start-Process -FilePath $publish -ArgumentList @('--route', 'A', '--rate', '48000', '--block', '128', '--seconds', '8', '--json') -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $ev 'publish-valid.jsonl')

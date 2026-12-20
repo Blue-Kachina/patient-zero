@@ -172,6 +172,9 @@ struct Instance {
     // Results
     std::uint64_t calls = 0, frames = 0, null_mismatch_samples = 0, silence_flag_errors = 0, process_errors = 0;
     std::uint64_t proc_max_ticks = 0, proc_over_1ms = 0, proc_ticks_1ms = 0;
+    // T19/T20 attribution: CPU cycles this thread actually ran during process() (QueryThreadCycleTime).
+    // A call that is slow on the wall clock but cheap in cycles was pre-empted, not busy.
+    std::uint64_t cycles_max = 0, over1ms_cycles_max = 0;
     // M7 T19: per-call process() cost, one bucket per QPC tick (0.1 us at 10 MHz) up to
     // kCostBuckets - 1 ticks; the last bucket collects everything longer. Preallocated.
     static constexpr std::size_t kCostBuckets = 20001;
@@ -260,9 +263,14 @@ tresult run_block(Instance& in, std::int32_t n, std::uint64_t first, double rate
     d.numSamples = n;
     d.processMode = mode;
     in.out_changes.clearQueue();
+    ULONG64 cyc0 = 0, cyc1 = 0;
+    QueryThreadCycleTime(GetCurrentThread(), &cyc0);
     const std::uint64_t q0 = sb::win::qpc_now();
     const tresult r = in.proc->process(d);
     const std::uint64_t dt = sb::win::qpc_now() - q0;
+    QueryThreadCycleTime(GetCurrentThread(), &cyc1);
+    const std::uint64_t cyc = static_cast<std::uint64_t>(cyc1 - cyc0);
+    in.cycles_max = std::max(in.cycles_max, cyc);
     // Like a host: forward processor output parameters to the controller.
     for (int32 i = 0; i < in.out_changes.getParameterCount(); ++i) {
         IParamValueQueue* q = in.out_changes.getParameterData(i);
@@ -279,7 +287,10 @@ tresult run_block(Instance& in, std::int32_t n, std::uint64_t first, double rate
     }
     in.proc_max_ticks = std::max(in.proc_max_ticks, dt);
     ++in.cost_hist[static_cast<std::size_t>(std::min<std::uint64_t>(dt, Instance::kCostBuckets - 1))];
-    if (dt > in.proc_ticks_1ms) ++in.proc_over_1ms;
+    if (dt > in.proc_ticks_1ms) {
+        ++in.proc_over_1ms;
+        in.over1ms_cycles_max = std::max(in.over1ms_cycles_max, cyc);
+    }
     ++in.calls;
     in.frames += static_cast<std::uint64_t>(n);
     if (r != kResultOk) ++in.process_errors;
@@ -667,6 +678,18 @@ int main(int argc, char** argv) {
         std::nth_element(d.begin(), d.begin() + 1000, d.end());
         probe_overhead_us = static_cast<double>(d[1000]) * 1e6 / static_cast<double>(freq);
     }
+    // Thread cycles per microsecond while busy (50 ms spin), to express cycle counts as busy time.
+    double cycles_per_us = 0.0;
+    {
+        ULONG64 c0 = 0, c1 = 0;
+        QueryThreadCycleTime(GetCurrentThread(), &c0);
+        const std::uint64_t t0 = sb::win::qpc_now();
+        while (sb::win::qpc_now() - t0 < freq / 20) {
+        }
+        QueryThreadCycleTime(GetCurrentThread(), &c1);
+        const double us = static_cast<double>(sb::win::qpc_now() - t0) * 1e6 / static_cast<double>(freq);
+        cycles_per_us = us > 0 ? static_cast<double>(c1 - c0) / us : 0.0;
+    }
     std::uint64_t late_blocks = 0;
     bool clip_end_reported = false;
     const std::uint64_t t0 = sb::win::qpc_now();
@@ -786,7 +809,12 @@ int main(int argc, char** argv) {
             .f("cost_p50_us", cost_percentile_us(x->cost_hist, 0.5, freq))
             .f("cost_p99_us", cost_percentile_us(x->cost_hist, 0.99, freq))
             .f("cost_p999_us", cost_percentile_us(x->cost_hist, 0.999, freq))
-            .f("probe_overhead_us", probe_overhead_us).emit();
+            .f("probe_overhead_us", probe_overhead_us)
+            .f("cycles_per_us", cycles_per_us)
+            .f("busy_max_us", cycles_per_us > 0 ? static_cast<double>(x->cycles_max) / cycles_per_us : 0.0)
+            .f("over_1ms_busy_max_us",
+               cycles_per_us > 0 ? static_cast<double>(x->over1ms_cycles_max) / cycles_per_us : 0.0)
+            .emit();
         x->data.unprepare();
     }
     std::uint64_t mismatches = 0, errors = 0;
