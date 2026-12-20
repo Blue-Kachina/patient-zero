@@ -1,8 +1,8 @@
-# 12 · Transport follow (implemented, not qualified)
+# 12 · Transport follow (implemented, basic play/stop qualified)
 
 [Decision R6](01-product.md#decision-log--revisions) / [IPC](03-protocol.md) / [Sender](04-vst3.md) / [OBS source](05-obs.md)
 
-**Status: implemented 2026-12-20 (Session 20), host trials pending.** Core state machine, protocol 1.1, sender, receiver, source proc/setting and the companion DLL are built and covered by the tests below; the isolated OBS trial and the owner's Cubase trial have not run. It describes protocol 1.1 and an optional OBS companion module that start and stop an OBS recording with the Cubase transport. Per CLAUDE.md, no work starts before the M7 capture path is qualified unless the owner says otherwise (as with R4). R6 amends the "automatic recording" rule in [01 · Future changes](01-product.md#future-changes).
+**Status: implemented 2026-12-20 (Session 20). Owner smoke trial M8-O1 passed for play/stop in Cubase with OBS 33.1.0-beta1 ([m8-trials](../records/m8-trials.md)): recording started 107 ms after the request, and the first ~0.1–0.15 s of playback is not in the file. The other host cases are pending.** Core state machine, protocol 1.1, sender, receiver, source proc/setting and the companion DLL are built and covered by the tests below; the isolated OBS trial and the owner's Cubase trial have not run. It describes protocol 1.1 and an optional OBS companion module that start and stop an OBS recording with the Cubase transport. Per CLAUDE.md, no work starts before the M7 capture path is qualified unless the owner says otherwise (as with R4). R6 amends the "automatic recording" rule in [01 · Future changes](01-product.md#future-changes).
 
 ## The user's case
 

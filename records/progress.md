@@ -945,6 +945,16 @@ None beyond reading the repository. Nothing was built or tested.
 
 **Next.** Owner: open OBS, check the log for `[patient-zero-follow]`, tick the follow box on one Patient Zero source, then play and stop in Cubase.
 
+### Session 21 · 20 December 2026 · Owner smoke trial of M8 (play/stop PASS)
+
+The owner tested the installed `408a9b1` release live and reported it works ("It's gamechanging!"). The branch was pushed first (`1c09c9d..3b8e521`). Record: [m8-trials](m8-trials.md), trial M8-O1, taken from the OBS 33.1.0-beta1 session log; the recording is not referenced.
+
+- Companion loaded in a real OBS. One play/stop gave exactly one take. `Recording Start` came 107 ms after `follow: start requested`. Stop was requested at the 1.5 s hold and finished 0.6 s later. Vector A stayed LIVE with 0 gaps. No module warnings.
+- Docs: 12 (status and title), 08 (Session 21 status), README row.
+- Not run: the rest of the Cubase and OBS cases in 12 · Tests, and a measured edge-to-first-sample latency. OBS was still open, so unloading at exit is not observed.
+
+**Next.** On the next session, the owner tries record, cycle, a manual recording and a real-time export, and closes OBS once with the box ticked. Claude reads the log for those.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome

@@ -83,6 +83,8 @@ Only after M7, unless the owner overrides. [R6](01-product.md#decision-log--revi
 
 **Status (Session 20).** Built through the companion; core, protocol, sender, VST3 contract and IPC levels green, and a 1.0 reader shows VERSION against a 1.1 writer. Open: the isolated OBS trial (companion + source + `sb-publish --transport`, start latency, manual recording, two followers, unload ordering) and the owner's Cubase trial.
 
+**Status (Session 21).** Installed release `408a9b1`. Owner smoke trial M8-O1 ([m8-trials](../records/m8-trials.md)) in Cubase and OBS 33.1.0-beta1: one play/stop gave exactly one recording, which started 107 ms after the request and stopped after the 1.5 s hold. Audio stayed LIVE with no gaps. Still open: the remaining Cubase cases (record, cycle, locate, pre-roll, export, silence, project close) and the OBS cases (manual recording, two followers, unload at exit, scene switch). Start latency from the transport edge to the first audio sample in the file is estimated, not measured.
+
 ## Suggested subsequent session prompt
 
 > Read CLAUDE.md and the latest progress record. Implement the next unblocked milestone in docs/08-delivery.md. Run its tests and preserve the results. Treat the reference scripts as independent oracles. Stop at the milestone boundary with a brief list of what worked, what remains unverified and how to reproduce it.
