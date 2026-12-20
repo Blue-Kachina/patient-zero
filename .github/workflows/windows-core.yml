@@ -29,6 +29,22 @@ jobs:
           python verification/clock_model.py --full | Out-File -Encoding utf8 clock-model.json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      # third_party/ is not tracked (docs/07-build.md). Fetch the pinned libsamplerate source that
+      # sb-src compiles, and refuse anything that does not match cmake/dependencies.lock.json.
+      - name: Fetch pinned libsamplerate (dependencies.lock.json)
+        shell: pwsh
+        run: |
+          $lsr = (Get-Content cmake/dependencies.lock.json -Raw | ConvertFrom-Json).dependencies.libsamplerate
+          $dir = 'third_party/libsamplerate'
+          # license_sha256 was measured on a core.autocrlf=true checkout (CRLF); pin that here.
+          git -c advice.detachedHead=false -c core.autocrlf=true clone --depth 1 --branch $lsr.ref $lsr.url $dir
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $commit = git -C $dir rev-parse HEAD
+          if ($commit -ne $lsr.commit) { Write-Error "libsamplerate commit $commit != locked $($lsr.commit)"; exit 1 }
+          $hash = (Get-FileHash -Algorithm SHA256 (Join-Path $dir $lsr.license_file)).Hash.ToLowerInvariant()
+          if ($hash -ne $lsr.license_sha256) { Write-Error "libsamplerate $($lsr.license_file) SHA-256 $hash != locked $($lsr.license_sha256)"; exit 1 }
+          Write-Host "libsamplerate $($lsr.ref) at $commit, $($lsr.license_file) verified"
+
       - name: Configure, build, test (RelWithDebInfo)
         shell: pwsh
         run: |
