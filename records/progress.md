@@ -927,6 +927,24 @@ None beyond reading the repository. Nothing was built or tested.
 
 **Next.** Isolated OBS trial with the companion in the portable host (extend `Invoke-ObsM3aTrial.ps1` or a new `Invoke-M8Trial.ps1`), then stage the companion in the release scripts, then the owner's Cubase trial.
 
+### Session 20b · 20 December 2026 · M8 release staged and installed with the companion
+
+**Changes.** `Setup-PatientZero.ps1 -Follow` (and `Install-WithFollow.cmd`) installs `patient-zero-follow` to `%ProgramData%\obs-studio\plugins\patient-zero-follow`, or to `obs-plugins\64bit` for a portable OBS. Without `-Follow`, an installed companion is neither replaced nor reported as another copy. Uninstall removes it. `New-ReleaseStage.ps1` stages it, records its imports in `BUILD-RECORD.json` and adds its PDB to the symbols ZIP. Setup test case 14 covers this.
+
+**Commands run.**
+
+| Command | Exit | Result |
+|---|---|---|
+| `tests/release/Test-SetupPatientZero.ps1 -Shell powershell.exe` and `-Shell pwsh` (synthetic packages) | 0 | PASS, 14 cases |
+| `git commit` | 0 | `408a9b1` |
+| `tools/scripts/New-ReleaseStage.ps1` | 0 | Clean build of `408a9b1`. Validator 2/2. The companion imports `obs.dll` and `obs-frontend-api.dll`; `patient-zero-obs.dll` does not import the frontend API |
+| `Test-SetupPatientZero.ps1 -Package out\release\patient-zero-0.1.0-win-x64`, both shells | 0 | PASS |
+| `Setup-PatientZero.ps1 -Action Install -Follow -DryRun`, then without `-DryRun` (owner's request, Cubase and OBS closed) | 0 | 7 files verified. VST3 bundle, OBS module and companion installed; installed hashes match the package. The previous pair (`1c09c9d`) is in the `%LOCALAPPDATA%\PatientZero\backup` install backup. No elevation was needed |
+
+**Not run.** The OBS trial and the Cubase trial (Session 20). The companion has never been loaded by a real OBS yet.
+
+**Next.** Owner: open OBS, check the log for `[patient-zero-follow]`, tick the follow box on one Patient Zero source, then play and stop in Cubase.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome
