@@ -815,7 +815,9 @@ Evidence: `out/m3a/trial-*-mix44100-*`, `out/m4/trial-*-mix44100-*` (not in Git)
 - Quality of the second conversion in libobs (FFmpeg swresample) was not measured beyond tone levels, leakage and marker timing.
 - The beta re-prime during its VST3 scan: seen once in 8 takes and attributed to launch load, not reproduced. The scan reads the user's real VST3 folders (read-only) and fails to write its cache in the isolated profile.
 
-**Next.** Owner: install the new `patient-zero-obs.dll` (built in `adapters/obs/build_x64/RelWithDebInfo`), set OBS back to 44.1 kHz, and check the source goes LIVE with Cubase. Engineering: a 15-minute `Invoke-T20Soak.ps1` with a 44.1 kHz mix once the soak script gains `-MixRate`.
+**Owner check (after the commit).** The owner installed the R5 `patient-zero-obs.dll` into `%ProgramData%\obs-studio\plugins\patient-zero-obs` (the VST3 from the 0.1.0 stage was already installed; its code is unchanged) and set OBS to 44.1 kHz. Cubase 16 at 44.1 kHz → OBS properties: LIVE, "Sender 44.1 kHz, OBS mix 44.1 kHz", depth 1920..2349 frames, correction +0.0 ppm, lateness p99 0.8 ms / max 1.6 ms, gaps, IPC drops, stale, starvations, overruns, reconnects and timing resets all 0. This is a short by-eye check, not a measured T09–T11 run. It also shows OBS loading the module from the documented `%ProgramData%` layout (until now tested only in portable mode).
+
+**Next.** Owner: the measured Cubase gates in the runbook, at 44.1 kHz too if that is the working setting. Engineering: a 15-minute `Invoke-T20Soak.ps1` with a 44.1 kHz mix once the soak script gains `-MixRate`.
 
 ### Add an entry per implementation session
 
