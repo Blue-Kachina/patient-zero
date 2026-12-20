@@ -879,6 +879,16 @@ None beyond reading the repository. Nothing was built or tested.
 
 **Next.** Restage the release, then M8 (R6 transport follow), starting with `sb::TransportFollow` and its tests.
 
+### Session 19 · 20 December 2026 · Release restaged from c4d1487; first real install with the script
+
+**Stage.** `pwsh tools/scripts/New-ReleaseStage.ps1` (clean worktree of `c4d1487`): exit 0. Validator 2/2 passed. The package holds 20 checksummed files, including `Setup-PatientZero.ps1` and the three `.cmd` wrappers (CRLF kept). The OBS DLL contains the R5 FORMAT text. ZIP sha256 `0a2e9270…`, source ZIP `a51a5a28…`. The sender sources are unchanged since the earlier stage, but the VST3 binary hash differs (`70E402CE…` against `315B1454…`): the builds are not byte-reproducible.
+
+**Checks.** `tests/release/Test-SetupPatientZero.ps1 -Package out\release\patient-zero-0.1.0-win-x64`: PASS (13 cases).
+
+**Install on the owner's PC** (owner request, Cubase and OBS closed): first `Setup-PatientZero.ps1 -DryRun -NonInteractive`, then the same without `-DryRun`, both from the staged folder with Windows PowerShell 5.1. Exit 0. No other copies were found. The previous hand-copied pair (VST3 `315B1454…`, OBS DLL `F58744B7…`) was moved to `%LOCALAPPDATA%\PatientZero\backup\<time>-install`. The installed hashes match the package (VST3 `70E402CE…`, OBS `2A4FDF42…`). `installed.json` records 0.1.0 at `c4d1487`. No UAC prompt appeared: on this machine the existing `%ProgramData%\obs-studio\plugins\patient-zero-obs` folder is writable by the owner's account. The elevated relaunch therefore remains untested.
+
+**Next.** The owner opens Cubase (rescan) and OBS and confirms LIVE. `Restore.cmd` in the staged folder returns to the previous pair.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome
