@@ -1022,6 +1022,8 @@ The owner tested the installed `408a9b1` release live and reported it works ("It
 
 **Next.** Owner: start OBS, open View → Docks → Patient Zero, and check the log for `[patient-zero-panel] loaded`. Try vector changes, the follow switch, play/stop in Cubase, and closing OBS with the dock open. To go back, run `Restore.cmd`.
 
+**Owner result (same day).** The owner tested the installed `d6cb30e` panel in their own OBS and reported "It's working". No log was read and no individual cases were recorded, so docs/13 step 7 (theme, HiDPI, two sources, close with the dock open) stays open until a trial record exists.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome
