@@ -19,9 +19,16 @@ TransportSnapshot unknown() { return {}; }
 struct Rig {
     TransportFollow f;
     std::uint64_t now = 1'000 * kMs;
+    bool split = false;  // the controlling source's "new file each time Cubase plays"
     Decision step(TransportSnapshot s, std::uint64_t dt_ms = 16, Control c = Control::one) {
         now += dt_ms * kMs;
-        return f.tick({now, c, s});
+        return f.tick({now, c, s, split});
+    }
+    // Runs `ms` of ticks and counts the actions of one kind.
+    int count(TransportSnapshot s, std::uint64_t ms, Action a) {
+        int n = 0;
+        for (std::uint64_t t = 0; t < ms; t += 16) n += step(s).action == a ? 1 : 0;
+        return n;
     }
     // Runs `ms` of ticks with the same snapshot; returns the first action seen.
     Decision run(TransportSnapshot s, std::uint64_t ms, Control c = Control::one) {
@@ -346,4 +353,89 @@ SB_TEST(recording_already_running_at_load_is_not_owned) {
     r.f.assume_recording(true);
     SB_CHECK(r.run(playing(), 1000).action == Action::none);
     SB_CHECK(r.run(stopped(), 5000).action == Action::none);
+}
+
+// ---- split on replay ("new file each time Cubase plays") ------------------------------------
+
+namespace {
+Rig owned_take(bool split) {
+    Rig r;
+    r.split = split;
+    SB_CHECK(r.step(playing()).action == Action::start);
+    r.f.on_recording_started();
+    return r;
+}
+}  // namespace
+
+SB_TEST(split_is_off_by_default) {
+    Rig r = owned_take(false);
+    SB_CHECK_EQ(r.count(playing(), 3000, Action::split), 0);
+    SB_CHECK(r.run(stopped(), 1000).action == Action::none);
+    SB_CHECK_EQ(r.count(playing(3), 3000, Action::split), 0);
+}
+
+SB_TEST(split_when_cubase_plays_again_during_the_hold) {
+    Rig r = owned_take(true);
+    SB_CHECK_EQ(r.count(playing(), 3000, Action::split), 0);  // continuous play never splits
+    SB_CHECK(r.run(stopped(), 1000).action == Action::none);
+    const Decision d = r.step(playing(3));
+    SB_CHECK(d.action == Action::split);
+    SB_CHECK(d.reason == Reason::split_replay);
+    SB_CHECK(r.f.recording() && r.f.owned());                 // same recording, new file
+    SB_CHECK_EQ(r.count(playing(3), 3000, Action::split), 0);  // one split per replay
+    SB_CHECK(r.run(stopped(4), 1600).action == Action::stop);  // the hold still ends the take
+}
+
+SB_TEST(split_after_unknown_gap_like_a_multi_range_export) {
+    // M8-O2: Cubase restarts the plug-in between export ranges. The transport reads unknown
+    // for about 1.1 s, with a possible brief "playing" between two reconnects.
+    Rig r = owned_take(true);
+    int splits = r.count(playing(), 5770, Action::split);          // range 10 with pre/post-roll
+    splits += r.count(unknown(), 500, Action::split);
+    splits += r.count(playing(1), 48, Action::split);              // blip: splits (file is 5.8 s old)
+    splits += r.count(unknown(), 500, Action::split);
+    splits += r.count(playing(1), 9470, Action::split);            // range 11: file < 2 s old, no split
+    SB_CHECK_EQ(splits, 1);
+    SB_CHECK_EQ(r.count(unknown(), 300, Action::split), 0);         // export ends
+    SB_CHECK(r.run(stopped(2), 1600).action == Action::stop);
+}
+
+SB_TEST(no_split_soon_after_the_take_starts) {
+    Rig r = owned_take(true);
+    SB_CHECK(r.run(playing(), 500).action == Action::none);
+    SB_CHECK(r.run(stopped(), 500).action == Action::none);
+    SB_CHECK_EQ(r.count(playing(3), 2000, Action::split), 0);  // file only ~1 s old at the replay
+}
+
+SB_TEST(no_split_of_a_manual_recording) {
+    Rig r;
+    r.split = true;
+    r.f.on_recording_started();  // the user's recording
+    SB_CHECK(r.run(playing(), 3000).action == Action::none);
+    SB_CHECK(r.run(stopped(), 1000).action == Action::none);
+    SB_CHECK(r.run(playing(3), 3000).action == Action::none);
+}
+
+SB_TEST(no_split_for_a_play_seen_only_through_the_count) {
+    Rig r = owned_take(true);
+    SB_CHECK(r.run(playing(), 3000).action == Action::none);
+    SB_CHECK(r.run(stopped(2), 500).action == Action::none);
+    SB_CHECK(r.step(stopped(4)).action == Action::none);  // stop->play->stop between ticks
+}
+
+SB_TEST(refused_split_is_reported_once) {
+    Rig r = owned_take(true);
+    SB_CHECK(r.run(playing(), 3000).action == Action::none);
+    SB_CHECK(r.run(stopped(), 500).action == Action::none);
+    SB_CHECK(r.step(playing(3)).action == Action::split);
+    r.f.on_split_result(false);
+    const Decision d = r.step(playing(3));
+    SB_CHECK(d.action == Action::none);
+    SB_CHECK(d.reason == Reason::split_refused);
+    SB_CHECK(r.run(playing(3), 3000).action == Action::none);
+    SB_CHECK(r.run(stopped(4), 500).action == Action::none);
+    SB_CHECK(r.step(playing(5)).action == Action::split);  // still asks on the next replay
+    r.f.on_split_result(false);
+    SB_CHECK(r.step(playing(5)).reason == Reason::none);    // but logs only once
+    SB_CHECK(r.f.recording() && r.f.owned());
 }

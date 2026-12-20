@@ -14,6 +14,7 @@ The owner runs a visualizer plug-in in Cubase with its own window. OBS captures 
 |---|---|
 | Start an OBS recording on Cubase play or record, stop it on Cubase stop. | Streaming, replay buffer, virtual camera. The companion never calls them. |
 | Opt-in per OBS source, default off, and only if the companion module is installed. | Scene switching, markers, chapter names, MIDI or timecode sync. |
+| Optionally (R8), a new file each time Cubase plays again during a take, with OBS manual file splitting. | File names from Cubase markers (plug-ins do not receive marker names). |
 | Never stop a recording the user started by hand. | Trimming the take to the exact downbeat (OBS start latency is measured and documented, not removed). |
 | Keep the Cubase callback and monitor path exactly as they are. | Any change to sender latency, samples or the R5 gate on `kPlaying` (publishing still ignores the transport). |
 | Core state machine testable without OBS or Cubase. | A pause-instead-of-stop mode (possible later, see [Open questions](#open-questions)). |
@@ -63,8 +64,9 @@ New offline vectors are **appended** to `verification/vectors/cases.json` (1.1 h
 ## OBS audio source (`patient-zero-obs`)
 
 - The worker loads the two words on each tick it already runs while attached and LIVE, QUIET or MODE. It derives a snapshot `{state, count, age_ms}`. *state* is **unknown** if not attached, the run mode is not eligible (0), *known* is clear, the value is malformed or `age_ms > 250`. Otherwise it is **playing** or **stopped**. The worker stores the snapshot into source atomics. Stale age covers Cubase suspending a plug-in, a stall or a closed project.
-- New proc on the existing handler: `void patient_zero_transport(out int state, out int count, out int age_ms, out bool follow)`. It reads atomics only and is safe from any thread.
+- New proc on the existing handler: `void patient_zero_transport(out int state, out int count, out int age_ms, out bool follow, out bool split)`. It reads atomics only and is safe from any thread. `split` was added by R8.
 - New persisted source setting **`follow_transport`** (bool, default false). Absent in older scene collections reads as false (versioned decode: missing key means off). The property label is "Start and stop OBS recording with the Cubase transport". It is enabled only when the companion is loaded, detected through the global proc `patient_zero_follow_present`. Otherwise a hint says the companion is not installed.
+- R8: persisted source setting **`follow_split`** (bool, default false; a missing key reads false). The label is "New file each time Cubase plays (needs manual file splitting in OBS)". It is greyed out without the companion, like `follow_transport`, and has effect only when `follow_transport` is on.
 - The module still links neither Qt nor the frontend API ([05](05-obs.md#module-contract)). The source ID, the `route` setting and the status codes are unchanged. The properties status line adds "Transport: playing / stopped / unknown".
 
 ## OBS companion module (`patient-zero-follow`, optional)
@@ -101,7 +103,16 @@ This is pure logic in `core/`, with no OS calls and no allocation, and is unit-t
 | User stops an owned recording by hand while Cubase plays | Ownership clears. **Do not** restart until Cubase has been seen stopped once (no fight with the user). |
 | Companion disabled (`follow_transport` turned off) while owned | Leave the recording running; ownership is dropped. |
 
+| Cubase plays again during an owned take, after a stop hold or an unknown hold, with `follow_split` on (R8) | **Split**: `obs_frontend_recording_split_file`, which starts a new file without stopping. Not if the current file is younger than `min_split` (2 s), and not for a play seen only through the count. If OBS refuses (manual splitting off), log once; the take continues in one file and later replays ask again. |
+
 Settings, fixed for the first build and moved to properties only if needed: `stop_hold` 1500 ms (covers reverb tails and visualizer fade-out), `unknown_timeout` 60 s, `min_take` 0 (no minimum).
+
+**Measured (M8-O2, [m8-trials](../records/m8-trials.md)):** in a real-time export of several cycle-marker ranges, Cubase restarts the plug-in's processing between ranges. The transport reads unknown for ≈ 1.1 s, not stopped, and each range plays ≈ 2.4 s longer than its exported WAV. The held take therefore covers the whole export queue in one file.
+
+**Measured (R8, isolated trial `tools/scripts/Invoke-M8SplitTrial.ps1`, [m8-trials](../records/m8-trials.md)):**
+- OBS cuts at the next keyframe: 0.37 s after the request on both splits with x264 and 1 s keyframes. With the owner's NVENC on automatic keyframes they arrived at 0, 1.3, 2.0 and then 8.3 s, so **set Keyframe Interval to 1 s** when splitting.
+- **The first file of a take starts late.** The first 0.6 s (owner's NVENC) to 1.3 s (portable x264, first recording of the session) after `Recording Start` is not in the file. Later files after a split lose nothing.
+- **Risk:** if Cubase suspends a silent plug-in during playback (open question 2), the unknown gap followed by playing reads as a replay, and with `follow_split` on it starts a new file mid-song.
 
 Cycle wrap, locate while playing and scrubbing keep `kPlaying` set in Cubase, so they cause no edge. **To be verified on Cubase 16**, see the trial below.
 
@@ -128,7 +139,7 @@ No automated test writes to the real OBS profile or plug-in folders. OBS trials 
 
 ## Open questions
 
-1. **OBS start latency.** Measure it on the owner's encoder settings. If it regularly loses the first beat, document Cubase pre-roll as the remedy. A larger fix (recording continuously and cutting at the edges) is out of scope.
+1. **OBS start latency.** Measured on the owner's NVENC: about 0.6 s of the first take after `Recording Start` is not in the file (M8-O2 video: 18.03 s of frames for 18.60 s between Start and Stop). Measure it on the owner's encoder settings. If it regularly loses the first beat, document Cubase pre-roll as the remedy. A larger fix (recording continuously and cutting at the edges) is out of scope.
 2. **Cubase silence suspend.** Does Cubase stop calling `process` during playback on a silent track? If it does, the transport turns *unknown*. That holds an owned recording, but a long silence could hit `unknown_timeout`. Measure it, and advise putting the sender on the stereo out.
 3. **Pause instead of stop** (one file, many takes) is a possible setting later, using `obs_frontend_recording_pause`.
 4. **Unload ordering** of queued UI tasks in the pinned libobs (31.1.1) and on OBS 33.x.

@@ -1024,6 +1024,29 @@ The owner tested the installed `408a9b1` release live and reported it works ("It
 
 **Owner result (same day).** The owner tested the installed `d6cb30e` panel in their own OBS and reported "It's working". No log was read and no individual cases were recorded, so docs/13 step 7 (theme, HiDPI, two sources, close with the dock open) stays open until a trial record exists.
 
+### Session 24 · 20 December 2026 · M8-O2 export finding; R8 split on replay built, isolated trial PASS
+
+**Finding (M8-O2).** The owner's real-time export of cycle-marker ranges 10 and 11 made one video. From the OBS log, Cubase restarts the plug-in between ranges: the route reconnects, the transport reads unknown for about 1.1 s, and the owned take is held. Each range plays about 2.4 s longer than its WAV. The MKV block timestamps (no audio decode) show about 0.6 s of the take missing from the file, and NVENC keyframes at 0, 1.3, 2.0 and 8.3 s. M9 (Sessions 22–23b) had landed on the branch in between, so this entry was renumbered to 24.
+
+**Changes (R8, owner: "Build it").**
+- Core: `Action::split`, `Reason::split_replay` and `split_refused`, `FollowInput::split_on_replay`, `FollowSettings::min_split_ns` (2 s), `TransportFollow::on_split_result`. A split happens on a play after a stop or unknown during an owned take.
+- Source: persisted `follow_split` with a checkbox and hint; the proc gains `out bool split`; locale strings.
+- Companion: reads `split` from the controlling source and queues `ui_split` (`obs_frontend_recording_split_file`) on the UI thread; the result returns to the tick as an event.
+- Tests: 7 new `test_transport_follow` cases (29 in all), and the new trial script `tools/scripts/Invoke-M8SplitTrial.ps1`.
+- Docs: 01 (R8), 05, 10 (OBS setup: Advanced output, manual splitting, 1 s keyframes), 12 (split row, measurements, silence-suspend risk, start latency).
+
+**Commands run.**
+
+| Command | Exit | Result |
+|---|---|---|
+| `cmake --build out/core --config RelWithDebInfo`, `ctest --test-dir out/core -C RelWithDebInfo` | 0 | 22/22; `test_transport_follow` 29 cases |
+| `cmake --build --preset windows-x64-local` (adapters/obs) | 0 | All three modules at /W4 /WX; `patient-zero-obs.dll` still imports only `obs.dll` among OBS DLLs |
+| `Invoke-M8SplitTrial.ps1` (33.1.0-beta1), `-HostRoot out\hosts\obs-33.0.3`, `-NoObsSplit` | 0 | PASS ×3. The first `-NoObsSplit` run failed on the script's own expectation, which was corrected (see [m8-trials](m8-trials.md#m8-i1--split-on-replay-r8-isolated-portable-obs)) |
+
+**Not run.** The owner's trial: a multi-range real-time export with splitting on and NVENC at 1 s keyframes. The VST3, IPC and release suites were not rerun, because none of their code changed. Not staged or installed. The M9 panel does not show the new option. Nothing is committed.
+
+**Next.** Owner decides whether to stage and install; then the owner's export trial.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome

@@ -51,7 +51,8 @@ private:
 
 // ---- Companion state machine ---------------------------------------------------------------
 
-enum class Action : std::uint8_t { none, start, stop };
+// split: start a new file without stopping the recording (OBS manual file splitting).
+enum class Action : std::uint8_t { none, start, stop, split };
 
 enum class Reason : std::uint8_t {
     none,
@@ -65,6 +66,8 @@ enum class Reason : std::uint8_t {
     manual_stop,         // no action: a recording stopped that we did not stop; waits for Cubase stop
     released,            // no action: following turned off or the source went away; ownership dropped
     conflict,            // no action: two or more sources follow the transport
+    split_replay,        // split: Cubase played again during an owned take (split_on_replay)
+    split_refused,       // no action: OBS refused the split (manual file splitting is off)
 };
 [[nodiscard]] const char* to_string(Reason r) noexcept;
 
@@ -73,6 +76,9 @@ struct FollowSettings {
     std::uint64_t unknown_timeout_ns = 60'000'000'000;
     std::uint64_t min_take_ns = 0;
     std::uint64_t request_timeout_ns = 10'000'000'000;  // start/stop never confirmed by OBS
+    // No split while the current file is younger than this, so a brief "playing" between two
+    // reconnects (Cubase restarts the plug-in between export ranges) cannot leave a sliver file.
+    std::uint64_t min_split_ns = 2'000'000'000;
 };
 
 enum class Control : std::uint8_t {
@@ -85,6 +91,7 @@ struct FollowInput {
     std::uint64_t now_ns = 0;
     Control control = Control::none;
     TransportSnapshot snapshot{};
+    bool split_on_replay = false;  // the controlling source's "new file each time Cubase plays"
 };
 
 struct Decision {
@@ -101,6 +108,8 @@ public:
     void on_recording_stopped() noexcept;
     // Initial state when the companion loads while a recording is already running (never owned).
     void assume_recording(bool active) noexcept { recording_ = active; owned_ = false; }
+    // OBS answered a split request: true = a new file was started, false = refused.
+    void on_split_result(bool ok) noexcept;
 
     [[nodiscard]] Decision tick(const FollowInput& in) noexcept;
 
@@ -138,6 +147,10 @@ private:
     bool in_stop_hold_ = false;
     bool in_unknown_hold_ = false;
     bool manual_note_ = false;            // report a manual stop on the next tick
+    bool paused_ = false;                 // owned take: Cubase stopped or unknown since it last played
+    bool split_note_ = false;             // report a refused split on the next tick
+    bool split_refused_logged_ = false;
+    std::uint64_t file_start_ = 0;        // take start or last split
     bool hold_logged_ = false;
     bool conflict_logged_ = false;
     Transport last_state_ = Transport::unknown;

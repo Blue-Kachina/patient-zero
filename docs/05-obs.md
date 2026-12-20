@@ -15,8 +15,8 @@ Create a native C++ module using the official OBS plug-in template, with a thin 
 | Flags | `OBS_SOURCE_AUDIO \| OBS_SOURCE_DO_NOT_DUPLICATE` |
 | Output | Stereo planar float32, 48,000 frames/s, left plane 0, right plane 1 |
 | Persisted setting | `route` integer, 0 unassigned, 1–8 A–H, default 0 |
-| Persisted setting (M8) | `follow_transport` bool, default false; a missing key reads false. Enabled in properties only when the companion's global proc `patient_zero_follow_present` answers ([12](12-transport-follow.md)) |
-| Procs | `patient_zero_status(...)` diagnostics; `patient_zero_transport(out int state, out int count, out int age_ms, out bool follow)` (M8; state 0 unknown, 1 stopped, 2 playing; atomics only, any thread) |
+| Persisted setting (M8) | `follow_split` bool, default false (R8); a missing key reads false. `follow_transport` bool, default false; a missing key reads false. Enabled in properties only when the companion's global proc `patient_zero_follow_present` answers ([12](12-transport-follow.md)) |
+| Procs | `patient_zero_status(...)` diagnostics; `patient_zero_transport(out int state, out int count, out int age_ms, out bool follow, out bool split)` (M8; state 0 unknown, 1 stopped, 2 playing; atomics only, any thread) |
 | Optional property | Read-only status snapshot and a refresh button |
 | Optional dock (M9) | `patient-zero-panel`, dock ID `patient_zero_panel` (persisted by OBS). Reads the procs above and the companion's `patient_zero_follow_state`; writes `route` and `follow_transport` through `obs_source_update` ([13](13-obs-panel.md)) |
 

@@ -33,6 +33,13 @@ Install the separate `patient-zero-follow` module next to `patient-zero-obs` (sa
 
 **Real-time export looks like playback and starts a recording.** Offline export does not. Untick the box (or select Off) before a real-time export you do not want recorded. OBS needs a moment to start its encoder; use Cubase pre-roll if the first beat is missing from the file. Each start and stop appears in the OBS log as a `[patient-zero-follow] follow: ...` line.
 
+**One file per Cubase play, or per export range (optional).** Also tick **New file each time Cubase plays**. Then, during a take the companion started, every time Cubase plays again (a quick Stop then Play, or the next range of a multi-range real-time export) OBS starts a new file without stopping. OBS must be set up for it:
+1. Settings → Output, Output Mode **Advanced**.
+2. Recording tab: tick **Automatic File Splitting** and choose **Only split manually**.
+3. Recording tab, encoder: set **Keyframe Interval** to **1 s**. OBS can only cut at a keyframe. With automatic keyframes the cut can land seconds into the next range.
+
+If splitting is off in OBS, the log says `OBS did not split the file` once and the take carries on as one file. A new file starts up to 1 s after Cubase plays again, so a range's first moments can end up at the end of the previous file; Cubase's pre-roll gives margin. No new file is started within 2 s of the previous one. The first file of every take also misses roughly the first 0.5–1.5 s after OBS starts, while the encoder starts up, so start playback a bar early. If Cubase suspends the plug-in during a silent passage, that can also start a new file mid-song.
+
 ## Symptom → diagnostic → correction
 
 | Symptom | First check | Next action |

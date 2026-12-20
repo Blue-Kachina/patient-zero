@@ -28,6 +28,9 @@ const char* to_string(Reason r) noexcept {
         case Reason::manual_stop: return "recording stopped outside follow; waiting for Cubase to stop";
         case Reason::released: return "following off; the running recording is left alone";
         case Reason::conflict: return "two or more sources follow the transport; doing nothing";
+        case Reason::split_replay: return "new file requested (Cubase played again)";
+        case Reason::split_refused:
+            return "OBS did not split the file; turn on manual file splitting in Settings > Output > Recording";
     }
     return "?";
 }
@@ -91,6 +94,11 @@ void TransportFollow::on_recording_stopped() noexcept {
     stop_pending_ = false;
     in_stop_hold_ = false;
     in_unknown_hold_ = false;
+    paused_ = false;
+}
+
+void TransportFollow::on_split_result(bool ok) noexcept {
+    if (!ok) split_note_ = true;  // logged once per session; the take keeps recording into one file
 }
 
 Decision TransportFollow::request_start(std::uint64_t now, Reason why) noexcept {
@@ -113,7 +121,16 @@ Decision TransportFollow::tick(const FollowInput& in) noexcept {
     Decision d{};
     if (started_event_) {
         take_start_ = now;
+        file_start_ = now;
         started_event_ = false;
+        paused_ = false;
+    }
+    if (split_note_) {
+        split_note_ = false;
+        if (!split_refused_logged_) {
+            split_refused_logged_ = true;
+            return {Action::none, Reason::split_refused};
+        }
     }
     if (manual_note_) {
         manual_note_ = false;
@@ -160,6 +177,7 @@ Decision TransportFollow::tick(const FollowInput& in) noexcept {
         case Transport::unknown: {
             in_stop_hold_ = false;
             last_state_ = Transport::unknown;
+            if (recording_ && owned_) paused_ = true;
             if (recording_ && owned_ && !stop_pending_) {
                 if (!in_unknown_hold_) {
                     in_unknown_hold_ = true;
@@ -182,8 +200,15 @@ Decision TransportFollow::tick(const FollowInput& in) noexcept {
             hold_logged_ = false;
             last_state_ = Transport::playing;
             last_count_ = t.count;
+            const bool resumed = paused_;
+            paused_ = false;
             if (blocked_until_stopped_) return d;
             if (!recording_ && !start_pending_ && !stop_pending_) return request_start(now, Reason::started_playing);
+            if (resumed && in.split_on_replay && recording_ && owned_ && !start_pending_ && !stop_pending_ &&
+                now - file_start_ >= s_.min_split_ns) {
+                file_start_ = now;
+                return {Action::split, Reason::split_replay};
+            }
             return d;
         }
         case Transport::stopped: {
@@ -193,6 +218,7 @@ Decision TransportFollow::tick(const FollowInput& in) noexcept {
             const bool edge = last_state_ == Transport::stopped && t.count >= last_count_ + 2;
             last_state_ = Transport::stopped;
             last_count_ = t.count;
+            if (recording_ && owned_) paused_ = true;
             const bool was_blocked = blocked_until_stopped_;
             blocked_until_stopped_ = false;  // Cubase has been seen stopped
             if (edge) in_stop_hold_ = false;  // a play happened: the hold restarts

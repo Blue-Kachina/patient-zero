@@ -46,3 +46,46 @@ Derived figures:
 | Manual recording left alone, manual stop blocks restart, two followers (fail closed), unload at OBS exit, scene switch mid-take | See 12 | Not tried | NOT RUN |
 
 **Overall:** the basic play/stop path is qualified on the owner's setup. M8 stays partly qualified until the NOT RUN rows are tried.
+
+## M8-O2 · Real-time export of two cycle-marker ranges
+
+Owner, 12:51:53. Cubase real-time export of two cycle-marker ranges in one export: range 10 is 3.463 s and range 11 is 6.926 s (44.1 kHz mono WAVs). OBS 33.1.0-beta1 session log `2026-12-20 12-30-15.txt`. The video's audio is AAC and no decoder was available, so the ranges are placed from log timing only (± one 33 ms tick).
+
+| Time | Event |
+| --- | --- |
+| 12:51:53.651 | Vector A `LIVE -> WAIT` (reconnects 5): Cubase restarted the plug-in's processing as the export began |
+| 12:51:53.918 | `start requested (Cubase playing)`. Route re-attached (reconnects 6) |
+| 12:51:53.981 | `Recording Start` (63 ms) |
+| 12:51:59.685 | `holding - transport unknown`: range 10 ended. 5.77 s of playing for a 3.46 s range |
+| 12:52:00.751 | `holding - transport unknown` again, then playing again: range 11 began. Gap ≈ 1.07 s; reconnects went from 6 to 8 across it without a logged WAIT |
+| 12:52:10.218 | `holding - transport unknown`, vector A `LIVE -> WAIT` (reconnects 8 → 9): range 11 ended. 9.47 s of playing for a 6.93 s range |
+| 12:52:11.985 | `stop requested (Cubase stopped for the hold time)` |
+| 12:52:12.584 | `Recording Stop`. One file, about 18.6 s |
+
+Findings:
+- **One recording for the whole export queue**, as the owner observed. Between ranges Cubase does not just stop the transport. It restarts the plug-in's processing, so the route detaches and the transport reads **unknown**, not stopped. The owned take is held through unknown (up to `unknown_timeout`, 60 s), so it continued. The gap was only ≈ 1.1 s anyway, under the 1.5 s stop hold.
+- Each range played for ≈ 2.3–2.5 s longer than its WAV. Cubase's real-time export adds pre-roll or post-roll; which end it falls on can't be told without decoding the audio.
+- **The first file starts late.** The video holds 541 frames at 30 fps (18.03 s) for 18.60 s between `Recording Start` and `Recording Stop`. About 0.6 s, most likely at the start, never reached the file. NVENC keyframes in it are at 0, 1.3, 2.0 and 8.3 s (automatic interval). Read from MKV block timestamps only; the audio was not decoded.
+- Audio stayed bit-for-bit LIVE apart from the reconnects: 0 gaps, 0 starvations. Each reconnect re-primed within about 70 ms.
+- Earlier in the same session, OBS logged short separate takes at 12:51:18, 12:51:23 and 12:51:42, about 2–5 s each. They were separate because Cubase stopped for longer than the hold between them.
+
+| Test | Expected | Actual | Result |
+|---|---|---|---|
+| Real-time export starts and stops a recording | One take covering the export | One take from export start to 1.5 s after the queue finished | **PASS** |
+| One file per cycle-marker range | Not a design goal yet | One file | Not supported in this build. Added as R8 (`follow_split`), see M8-I1 |
+
+## M8-I1 · Split on replay (R8), isolated portable OBS
+
+Claude, 13:04–13:07. `tools/scripts/Invoke-M8SplitTrial.ps1`, working tree on `c45cb8e` plus the R8 change. Portable OBS copies under `out/m8/host-*`: Advanced output, MKV, x264 CBR 2500 veryfast with 1 s keyframes, manual file splitting on (off with `-NoObsSplit`). One Patient Zero source on route C with `follow_transport` and `follow_split` on. `sb-publish` stereo-id at 48 kHz with the transport `stop@1s, play@10s, stop@16s, play@17s, none@23s, play@24s, stop@30s`. The second gap is a 1 s unknown, like the gap between export ranges. Evidence in `out/m8/split-*` (not in Git).
+
+| Run | Result | Files (s, from MKV Duration) | Split request → OBS "Changing output file" |
+|---|---|---|---|
+| 33.1.0-beta1, splitting on | **PASS** 13/13 | 6.058 / 7.018 / 8.566 | 374 ms, 371 ms |
+| 33.0.3, splitting on | **PASS** 13/13 | 6.058 / 7.018 / 8.566 | 341 ms, 338 ms |
+| 33.1.0-beta1, `-NoObsSplit` | **PASS** 11/11 (after correcting the script, below) | one file, 21.566 | refused; `OBS did not split the file` logged once |
+
+- Each run had one Recording Start and one Recording Stop; the stop came after the 1.5 s hold. The companion unloaded and OBS closed gracefully, with no crash report.
+- Both splits were requested 7.0 s apart, at the replay edges. The cut lands on the next 1 s keyframe, about 0.37 s later. Those first 0.37 s of each new range end up at the end of the previous file.
+- **File 1 holds 180 frames (6.0 s) for 7.33 s between `Recording Start` and the first cut.** About 1.3 s at the start of the take never reached the file (x264 start, first recording of the OBS session). Files 2 and 3 match the wall clock, so a split loses nothing.
+- The first `-NoObsSplit` run failed one check, "one split requested: 2". The script expected one request, but the designed behaviour (unit test `refused_split_is_reported_once`) asks again at every replay and logs the refusal once. The script's expectation was corrected to "split asked at each replay = 2" and the run repeated: PASS. Module behaviour was not changed.
+- Not covered: Cubase itself (owner trial), NVENC, and a split during a real multi-range export.

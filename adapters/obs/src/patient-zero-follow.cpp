@@ -13,7 +13,8 @@ the virtual camera, never stops a recording the user started.
 
 Threads: source_create signals (any thread) and frontend events (UI thread) only record facts
 under a mutex; the tick callback (graphics thread) runs sb::follow::TransportFollow and queues
-obs_frontend_recording_start/stop onto the UI thread. Nothing here runs on an audio thread.
+obs_frontend_recording_start/stop/split_file onto the UI thread. Nothing here runs on an audio
+thread.
 */
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -38,10 +39,13 @@ constexpr const char* kTag = "[patient-zero-follow]";
 struct State {
     std::mutex mu;                             // guards sources and events
     std::vector<obs_weak_source_t*> sources;   // weak refs to patient_zero_audio_v1 sources
-    std::vector<int> events;                   // 1 = recording started, 0 = recording stopped
+    std::vector<int> events;                   // kEv* below
     sb::follow::TransportFollow machine;       // graphics thread only
     bool initial_checked = false;              // graphics thread only
 };
+
+// Facts queued for the tick: frontend events and split results from the UI thread.
+enum : int { kEvStopped = 0, kEvStarted = 1, kEvSplitOk = 2, kEvSplitRefused = 3 };
 
 State* g = nullptr;
 std::atomic<bool> g_exiting{false};
@@ -114,7 +118,7 @@ void on_frontend_event(enum obs_frontend_event ev, void*) {
         case OBS_FRONTEND_EVENT_RECORDING_STARTED:
         case OBS_FRONTEND_EVENT_RECORDING_STOPPED: {
             std::lock_guard<std::mutex> lock(g->mu);
-            g->events.push_back(ev == OBS_FRONTEND_EVENT_RECORDING_STARTED ? 1 : 0);
+            g->events.push_back(ev == OBS_FRONTEND_EVENT_RECORDING_STARTED ? kEvStarted : kEvStopped);
             break;
         }
         case OBS_FRONTEND_EVENT_EXIT:
@@ -132,6 +136,18 @@ void ui_stop(void*) {
     if (!g_exiting.load() && obs_frontend_recording_active()) obs_frontend_recording_stop();
     g_tasks.fetch_sub(1);
 }
+// Splits only a running recording. OBS refuses when manual file splitting is off in
+// Settings > Output > Recording; the result goes back to the tick, which logs a refusal once.
+void ui_split(void*) {
+    if (!g_exiting.load() && obs_frontend_recording_active()) {
+        const bool ok = obs_frontend_recording_split_file();
+        if (g) {
+            std::lock_guard<std::mutex> lock(g->mu);
+            g->events.push_back(ok ? kEvSplitOk : kEvSplitRefused);
+        }
+    }
+    g_tasks.fetch_sub(1);
+}
 void ui_noop(void*) {}
 
 // Reads every tracked source's transport; prunes destroyed ones.
@@ -140,6 +156,7 @@ sb::follow::FollowInput gather(std::uint64_t now) {
     in.now_ns = now;
     int followers = 0, active_followers = 0;
     sb::follow::TransportSnapshot active_snap{};
+    bool active_split = false;
     std::lock_guard<std::mutex> lock(g->mu);
     for (std::size_t i = 0; i < g->sources.size();) {
         obs_source_t* s = obs_weak_source_get_source(g->sources[i]);
@@ -161,6 +178,7 @@ sb::follow::FollowInput gather(std::uint64_t now) {
                                               : sb::follow::Transport::unknown;
                 active_snap.count = static_cast<std::uint64_t>(calldata_int(&cd, "count"));
                 active_snap.age_ms = static_cast<std::uint32_t>(calldata_int(&cd, "age_ms"));
+                active_split = calldata_bool(&cd, "split");  // false from a source without the key
             }
         }
         calldata_free(&cd);
@@ -174,6 +192,7 @@ sb::follow::FollowInput gather(std::uint64_t now) {
     } else if (active_followers == 1) {
         in.control = sb::follow::Control::one;
         in.snapshot = active_snap;
+        in.split_on_replay = active_split;
     } else if (followers >= 1) {
         in.control = sb::follow::Control::one;  // snapshot stays unknown
     }
@@ -192,8 +211,13 @@ void on_tick(void*, float) {
         events.swap(g->events);
     }
     for (int e : events) {
-        if (e) g->machine.on_recording_started();
-        else g->machine.on_recording_stopped();
+        switch (e) {
+            case kEvStarted: g->machine.on_recording_started(); break;
+            case kEvStopped: g->machine.on_recording_stopped(); break;
+            case kEvSplitOk: g->machine.on_split_result(true); break;
+            case kEvSplitRefused: g->machine.on_split_result(false); break;
+            default: break;
+        }
     }
     const std::uint64_t now = os_gettime_ns();
     const sb::follow::FollowInput in = gather(now);
@@ -206,6 +230,9 @@ void on_tick(void*, float) {
     } else if (d.action == sb::follow::Action::stop) {
         g_tasks.fetch_add(1);
         obs_queue_task(OBS_TASK_UI, ui_stop, nullptr, false);
+    } else if (d.action == sb::follow::Action::split) {
+        g_tasks.fetch_add(1);
+        obs_queue_task(OBS_TASK_UI, ui_split, nullptr, false);
     }
 }
 
