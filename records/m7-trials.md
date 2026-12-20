@@ -2,7 +2,7 @@
 
 [Acceptance criteria](../docs/09-verification.md) / [Progress](progress.md) / [Operator runbook](m7-operator-runbook.md)
 
-Harness-level records for T19, T20 and T22. The Cubase gates are in the [operator runbook](m7-operator-runbook.md) and are still PENDING. Evidence folders are under `out/m7/` (not in Git). Recordings are synthetic (colour canvas and test tones) and are not committed.
+Harness-level records for T19, T20 and T22. The Cubase gates are in the [operator runbook](m7-operator-runbook.md). The owner reported them all PASS on 20 December 2026 ([progress](progress.md), Session 18); their figures are not recorded here. Evidence folders are under `out/m7/` (not in Git). Recordings are synthetic (colour canvas and test tones) and are not committed.
 
 ## Common provenance
 
@@ -44,7 +44,7 @@ Across all seven runs:
 
 **Sender harness timing.** Runs 1 and 2 reported 256 and 202 `process()` calls over 1 ms of wall time (max 5.9 and 6.5 ms), with p99.9 of 40 µs. From the 15-minute runs onwards the host also records thread CPU cycles (`QueryThreadCycleTime`). Every wall-clock call over 1 ms used at most 19 µs of CPU, so those calls were pre-empted, not busy. The busy maximum for any call was 31 µs. The 15-minute runs gate on busy time and report pre-emptions separately. Whether the Cubase ASIO thread sees comparable pre-emption is a T19 question for Cubase.
 
-Disposition: **T20 harness-level PASS on run 2 and all five 15-minute pairs; run 1 FAIL (environment stall suspected, not proven). Primary-configuration T20 with Cubase and a real interface clock: PENDING.**
+Disposition: **T20 harness-level PASS on run 2 and all five 15-minute pairs; run 1 FAIL (environment stall suspected, not proven). Primary-configuration T20 with Cubase and a real interface clock: PASS, owner-reported (no readings recorded).**
 
 ## T19 · Callback cost (SDK host)
 
@@ -59,7 +59,7 @@ Command: `pwsh tools/scripts/Invoke-T19Cost.ps1`. The command times the real plu
 
 Every run is far inside the 5 % target. The harness has no "Send absent" leg, because it times only the plug-in; the "off" column is the enabled plug-in with no route. Zero allocations in `process` is established by code review and the M3b contract checks, not by this run. Cubase's own meter and driver dropouts are not covered.
 
-Disposition: **T19 harness PASS. T19 in Cubase (guitar chain, Audio Performance meter): PENDING.**
+Disposition: **T19 harness PASS. T19 in Cubase (guitar chain, Audio Performance meter): PASS, owner-reported (no readings recorded).**
 
 ## T22 · Upgrade, rollback and uninstall
 
@@ -81,7 +81,7 @@ Fixture oracle correction (my tooling, not the fixture): the first 33.0.3 attemp
 
 The release stage was rebuilt from pinned dependencies (`Test-Dependencies.ps1`: all checks passed). Product IDs in `BUILD-RECORD.json` match the persisted FUIDs and source ID. Runtime imports and notices are recorded there.
 
-Disposition: **T22 PASS on both hosts (portable profile). `%ProgramData%` install layout and Cubase rescan: PENDING (operator).**
+Disposition: **T22 PASS on both hosts (portable profile). `%ProgramData%` install layout and Cubase rescan: PASS, owner-reported (Sessions 15 and 18).**
 
 ## Re-runs on the final build
 

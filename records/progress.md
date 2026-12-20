@@ -15,7 +15,7 @@
 | M4 | PASS (harness: real VST3 in SDK host → real source in portable OBS 33.0.3 and 33.1.0-beta1) · Cubase → portable OBS live path PASS by ear (Session 11) · T11 recorded drill in Cubase NOT RUN | T11 drill twice per host (second after "reopen" of both sides): all 4 recordings pass `audio_check.py` (12/12 bursts, 0 ms spacing error, −20.0 dBFS, other tone ≤ −108 dBc). OBS closed during playback each take: monitor path bit-exact, no `process` call over 1 ms (max 199 µs) |
 | M5 | PASS (fake clock, real processes on one QPC, portable OBS 33.0.3 and 33.1.0-beta1) · real independent clocks: one ~6 min Cubase run settled to 0.0 ppm with zero faults (Session 11), too close to prove correction against a truly independent clock; longer run OPEN | libsamplerate 0.2.2 SINC_MEDIUM, one persistent stereo state per source. T13: 60/60 cases with linear and with libsamplerate, worst last-30-s mean within 6.5 ppm of injected; negative control starves. T14 pauses/steps/±1000 ppm/1% loss/route swap. T15 44.1/48/96: gain error 0.0000 dB 50 Hz–15 kHz, no leakage, modulation residual −115 dB. T16 short events after suspension and with zero blocks. Process trials 150 s at 44.1/48/96 kHz: correction within 1.9 ppm of injected, levels within 0.002 dB, other tone −106 dBc. OBS: tones at all three sender rates, filter −5.999 dB, T08 and T11 recordings pass `audio_check.py`. Quiet-time rule revised (decision R1) |
 | M6 | PASS (engine level: real processes on one machine; portable OBS 33.0.3 and 33.1.0-beta1; SDK host) · Cubase status and duplicate "Route in use" seen by the user (Session 11) · real system sleep, device hot-remove and audio-engine reset NOT RUN | T17 four simultaneous routes: own tones within 0.1 dB, every other route's tone ≤ −93.6 dBc. The duplicate sender is refused, a receiver hopping onto a held route sees BUSY without takeover, and a publisher removed and restarted is reattached. T18 receiver frozen 5 s resumes 5.06 s ahead (no old queued audio); both frozen, rate changes 48→44.1→96 kHz. Injected mapping errors are all visible and never replayed, and recover. A 97-change route storm passes under ASan. Idle CPU is flat (≈4 Mcycles/s from 5 s to 60 s of waiting). 48-frame fades on the converted path. Read-only sender Status parameter (R2) and an OBS diagnostics block |
-| M7 | Harness level PASS · Cubase gates PENDING (T09–T11 measured, T19 in Cubase, T20 primary config, T21, editor in Cubase, `%ProgramData%` install) | T20: 2-hour soak at 48k/128 with x264 encoding, run 2 clean (run 1: 5 re-anchors during machine-wide stalls); 15-minute trials at 44.1k/128, 96k/128, 48k/64, 48k/256, 48k/512 clean. T19 (SDK host): worst p99.9 0.56 % of the block period, busy max 35 µs. T22 on 33.0.3 and 33.1.0-beta1: upgrade, both start orders, header fixtures, rollback, uninstall. Staged unsigned ZIP with notices, lockfile, build record and checksums. [Records](m7-trials.md) |
+| M7 | Harness level PASS · Cubase gates PASS as reported by the owner, 20 Dec 2026 (T09–T11, T19 in Cubase, T20 primary config, T21, editor in Cubase, `%ProgramData%` install). Figures and traces not yet in the record (Session 18) | T20: 2-hour soak at 48k/128 with x264 encoding, run 2 clean (run 1: 5 re-anchors during machine-wide stalls); 15-minute trials at 44.1k/128, 96k/128, 48k/64, 48k/256, 48k/512 clean. T19 (SDK host): worst p99.9 0.56 % of the block period, busy max 35 µs. T22 on 33.0.3 and 33.1.0-beta1: upgrade, both start orders, header fixtures, rollback, uninstall. Staged unsigned ZIP with notices, lockfile, build record and checksums. [Records](m7-trials.md) |
 
 ### Reference baseline · 19 December 2026
 
@@ -863,6 +863,21 @@ None beyond reading the repository. Nothing was built or tested.
 - The staged ZIP in `out/m7/wt/out/release` predates R5 and this script. A new stage from the current commit is needed before distribution.
 
 **Next.** Re-stage from this commit with `pwsh tools/scripts/New-ReleaseStage.ps1`, run the setup tests against it with `-Package`, then the owner installs with `Install.cmd`. That run replaces the hand-copied files.
+
+### Session 18 · 20 December 2026 · Owner reports the M7 Cubase gates passed
+
+**Intended outcome.** Record the operator gates from the [M7 runbook](m7-operator-runbook.md).
+
+**Owner report.** "All my M7 tests passed": T09, T10, T11, T19 (Cubase), T20 (primary configuration, real interface clock), T21 and the editor in Cubase, run on the owner's machine with Cubase and OBS at 44.1 kHz (Sessions 15 and 18). The `%ProgramData%` OBS install was already confirmed in Session 15.
+
+**What the record holds.** The owner's PASS for each gate, nothing more. No trial-template copy, sender trace (`patient-zero-<pid>.jsonl`), `audio_check.py` output, Audio Performance readings, T20 half-hourly readings (correction ppm, buffered ms, faults) or T21 Δ values have been handed over. None are in the repository or in the runbook's example trace folder. So M7 is closed on the owner's observation: the delivery plan's "observed green", but not yet with measured data. The release notes say the same.
+
+**Still open (not M7 exit criteria).**
+- The figures above, especially T21's calibrated Sync Offset and T20's steady correction against the interface clock. Both belong in the release notes.
+- The release ZIP must be restaged from the current commit (it predates R5 and the setup script).
+- The OBS 33.1.0 beta stays harness-tested only. The intermittent ipc failure and the beta re-prime during its VST3 scan remain unexplained.
+
+**Next.** Restage the release, then M8 (R6 transport follow), starting with `sb::TransportFollow` and its tests.
 
 ### Add an entry per implementation session
 

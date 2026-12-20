@@ -13,9 +13,11 @@ no network access and no telemetry.
 
 ## Status of this build
 
-Unsigned qualification build. The OBS side and the sender's audio path are qualified with a test
-harness that loads the real VST3 into the Steinberg SDK host. Cubase-specific gates are still open
-(see **Not yet qualified**). Treat this as a release candidate until those are signed off.
+Unsigned build. The OBS side and the sender's audio path are qualified with a test harness that
+loads the real VST3 into the Steinberg SDK host. The Cubase gates (null test, callback timing,
+recorded drill, callback cost, long soak against a real audio interface, audio-to-video sync, the
+editor and the `%ProgramData%` install) were run by the owner on one machine and reported as passed.
+Their measured figures are not yet published here.
 
 ## Tested
 
@@ -27,19 +29,19 @@ harness that loads the real VST3 into the Steinberg SDK host. Cubase-specific ga
 | OBS Studio 33.1.0-beta1 | Harness-level tests only (upgrade, rollback, uninstall). Not supported |
 | 48 kHz, block 128 | 2-hour soak: no gaps, starvations, overruns or re-anchors in a clean run (see known issues) |
 | 44.1 kHz/128, 96 kHz/128, 48 kHz/64, 48 kHz/256, 48 kHz/512 | 15-minute trials: no faults |
-| Sender cost (SDK host, 48 kHz, 64–512) | See the T19 record; Cubase measurement pending |
+| Sender cost (SDK host, 48 kHz, 64–512) | See the T19 record |
+| Cubase with a real audio interface, OBS at 44.1 kHz | Owner-run gates T09–T11, T19, T20 (2 h+), T21, editor, `%ProgramData%` install: reported PASS |
 
 **OBS can run at 44.1 kHz or 48 kHz stereo** (**Settings → Audio**). The source plays out at 48 kHz and, at a 44.1 kHz OBS, OBS converts it. Other OBS settings show "Set OBS to 44.1 or 48 kHz stereo". The Cubase project can use 44.1, 48 or 96 kHz; other Cubase rates show **RATE**.
 
 ## Not yet qualified
 
-- **Cubase:** the measured null test and callback timing (T09/T10), the recorded drill (T11), callback
-  cost inside Cubase (T19), and the Specimen editor in Cubase (open, resize, HiDPI, keyboard).
-- **Audio-to-video sync (T21):** not measured.
-- **System-wide install** of the OBS module under `%ProgramData%\obs-studio\plugins`: the layout follows
-  the OBS documentation but was only tested in portable mode.
-- **Independent clocks:** the soak used one PC clock for both sides; drift against a real audio
-  interface clock over hours is not yet measured.
+- **Only one machine.** The Cubase gates ran on the owner's PC only. Other interfaces, Cubase versions
+  and OBS setups are untested.
+- **Published figures:** the Cubase-side measurements (callback cost, drift correction against the
+  interface clock, A/V offset) have not been written up. Calibrate OBS's **Sync Offset** for your own
+  camera and capture chain.
+- **OBS 33.1.0-beta1:** harness-level only.
 
 ## Known issues and limits
 
