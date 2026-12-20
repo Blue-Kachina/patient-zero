@@ -1,5 +1,5 @@
 /*
-StreamBridge Audio for OBS
+Patient Zero for OBS (Otitis Media)
 SPDX-License-Identifier: GPL-2.0-or-later
 
 This program is free software; you can redistribute it and/or modify it under the terms of the
@@ -10,7 +10,7 @@ Native libobs audio input (docs/05). One ReceiverEngine per source instance, no 
 audio state. Host callbacks never block on IPC: they only copy settings into the engine's atomic
 control word. The engine worker owns the lease, the view and every obs_source_output_audio call.
 */
-#include "streambridge-source.hpp"
+#include "patient-zero-source.hpp"
 
 #include <util/platform.h>
 
@@ -59,7 +59,7 @@ private:
     obs_source_t* source_;  // borrowed for the object's lifetime (create -> destroy)
 };
 
-struct StreamBridgeSource {
+struct PatientZeroSource {
     obs_source_t* source;
     ObsSink sink;
     // One persistent stereo converter per source (docs/06), created here off the audio path and
@@ -67,19 +67,19 @@ struct StreamBridgeSource {
     sb::rx::SrcConverter converter;
     sb::win::ReceiverEngine engine;
 
-    explicit StreamBridgeSource(obs_source_t* s)
+    explicit PatientZeroSource(obs_source_t* s)
         : source(s), sink(s), engine(sink, sb::win::ReceiverEngine::Config{{}, &converter}) {}
 };
 
 std::uint32_t valid_route(long long v) noexcept { return v >= 0 && v <= 8 ? static_cast<std::uint32_t>(v) : 0u; }
 
-const char* sb_get_name(void*) { return obs_module_text("StreamBridgeAudio"); }
+const char* sb_get_name(void*) { return obs_module_text("PatientZero"); }
 
 void sb_get_defaults(obs_data_t* settings) { obs_data_set_default_int(settings, SB_OBS_SETTING_ROUTE, 0); }
 
 void sb_update(void* data, obs_data_t* settings) {
     try {
-        auto* self = static_cast<StreamBridgeSource*>(data);
+        auto* self = static_cast<PatientZeroSource*>(data);
         if (!self) return;
         // Invalid values are treated as Off. Copy only; never map, block or join here.
         self->engine.set_route(valid_route(obs_data_get_int(settings, SB_OBS_SETTING_ROUTE)));
@@ -88,7 +88,7 @@ void sb_update(void* data, obs_data_t* settings) {
 }
 
 void sb_status_proc(void* data, calldata_t* cd) {
-    auto* self = static_cast<StreamBridgeSource*>(data);
+    auto* self = static_cast<PatientZeroSource*>(data);
     if (!self) return;
     const sb::win::RxSnapshot s = self->engine.snapshot();
     calldata_set_string(cd, "status", sb::win::to_code(s.status));
@@ -120,7 +120,7 @@ void sb_status_proc(void* data, calldata_t* cd) {
 
 void* sb_create(obs_data_t* settings, obs_source_t* source) {
     try {
-        auto* self = new (std::nothrow) StreamBridgeSource(source);
+        auto* self = new (std::nothrow) PatientZeroSource(source);
         if (!self) return nullptr;
         if (!self->converter.ok()) {
             obs_log(LOG_WARNING, "rate converter could not be created (error %d)", self->converter.last_error());
@@ -133,7 +133,7 @@ void* sb_create(obs_data_t* settings, obs_source_t* source) {
         }
         proc_handler_t* ph = obs_source_get_proc_handler(source);
         proc_handler_add(ph,
-                         "void streambridge_status(out string status, out string text, out int route, out bool active,"
+                         "void patient_zero_status(out string status, out string text, out int route, out bool active,"
                          " out int buffered, out int writer_pid, out int submissions, out int audio_blocks,"
                          " out int silent_blocks, out int gaps, out int starvations, out int overruns,"
                          " out int timing_discontinuities, out int attaches, out int lease_busy,"
@@ -142,7 +142,7 @@ void* sb_create(obs_data_t* settings, obs_source_t* source) {
                          " out int tail_pads, out int suspected_starvations, out int convert_faults)",
                          sb_status_proc, self);
         sb_update(self, settings);  // starts inactive until activate
-        obs_log(LOG_INFO, "source created (route %d, converter %s)", static_cast<int>(self->engine.desired_route()),
+        obs_log(LOG_INFO, "source created (output vector %d, converter %s)", static_cast<int>(self->engine.desired_route()),
                 self->converter.name());
         return self;
     } catch (...) {
@@ -151,7 +151,7 @@ void* sb_create(obs_data_t* settings, obs_source_t* source) {
 }
 
 void sb_destroy(void* data) {
-    auto* self = static_cast<StreamBridgeSource*>(data);
+    auto* self = static_cast<PatientZeroSource*>(data);
     if (!self) return;
     try {
         const std::uint64_t t0 = os_gettime_ns();
@@ -164,14 +164,14 @@ void sb_destroy(void* data) {
 }
 
 void sb_activate(void* data) {
-    if (auto* self = static_cast<StreamBridgeSource*>(data)) self->engine.set_active(true);
+    if (auto* self = static_cast<PatientZeroSource*>(data)) self->engine.set_active(true);
 }
 void sb_deactivate(void* data) {
-    if (auto* self = static_cast<StreamBridgeSource*>(data)) self->engine.set_active(false);
+    if (auto* self = static_cast<PatientZeroSource*>(data)) self->engine.set_active(false);
 }
 
 bool sb_refresh(obs_properties_t* props, obs_property_t*, void* data) {
-    auto* self = static_cast<StreamBridgeSource*>(data);
+    auto* self = static_cast<PatientZeroSource*>(data);
     obs_property_t* status = obs_properties_get(props, "status");
     if (!self || !status) return false;
     const sb::win::RxSnapshot snap = self->engine.snapshot();
@@ -186,7 +186,7 @@ bool sb_refresh(obs_properties_t* props, obs_property_t*, void* data) {
 // Graphics thread, once per frame: writes the engine's queued, throttled transition lines
 // (M6). Keeps all logging I/O off the receiver worker, whose timing it would disturb.
 void sb_video_tick(void* data, float) {
-    auto* self = static_cast<StreamBridgeSource*>(data);
+    auto* self = static_cast<PatientZeroSource*>(data);
     if (!self) return;
     for (char line[192]; self->engine.pop_log_line(line, sizeof line);) {
         obs_log(LOG_INFO, "[%s] %s", obs_source_get_name(self->source), line);  // name: the user's own label
@@ -196,14 +196,14 @@ void sb_video_tick(void* data, float) {
 obs_properties_t* sb_get_properties(void* data) {
     try {
         obs_properties_t* props = obs_properties_create();
-        obs_property_t* list = obs_properties_add_list(props, SB_OBS_SETTING_ROUTE, obs_module_text("Route"),
+        obs_property_t* list = obs_properties_add_list(props, SB_OBS_SETTING_ROUTE, obs_module_text("OutputVector"),
                                                        OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
         obs_property_list_add_int(list, obs_module_text("Off"), 0);
         static const char* letters[] = {"A", "B", "C", "D", "E", "F", "G", "H"};
         for (int i = 0; i < 8; ++i) obs_property_list_add_int(list, letters[i], i + 1);
         std::string text = obs_module_text("StatusUnavailable");
         std::string details;
-        if (auto* self = static_cast<StreamBridgeSource*>(data)) {
+        if (auto* self = static_cast<PatientZeroSource*>(data)) {
             const sb::win::RxSnapshot snap = self->engine.snapshot();
             text = sb::win::describe(snap);
             details = sb::win::describe_details(snap);

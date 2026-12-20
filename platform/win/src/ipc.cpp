@@ -87,8 +87,8 @@ Status logon_sid_string(std::wstring& out, DWORD& error) noexcept {
 }
 
 RouteNames make_route_names(std::wstring_view sid, std::uint32_t route, std::wstring_view test_tag) {
-    std::wstring base = test_tag.empty() ? std::wstring(L"Local\\StreamBridge.v1.")
-                                         : std::wstring(L"Local\\StreamBridgeTest.") + std::wstring(test_tag) + L".v1.";
+    std::wstring base = test_tag.empty() ? std::wstring(L"Local\\PatientZero.v1.")
+                                         : std::wstring(L"Local\\PatientZeroTest.") + std::wstring(test_tag) + L".v1.";
     base += sid;
     base += L'.';
     base += std::to_wstring(route);  // decimal 1-8, no padding

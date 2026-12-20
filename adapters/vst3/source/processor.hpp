@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// StreamBridge Send audio component (docs/04 "Call sequence", "Block rules").
+// Patient Zero audio component (docs/04 "Call sequence", "Block rules").
 #pragma once
 
 #include <memory>
@@ -13,7 +13,7 @@ namespace sb::win {
 class SenderWorker;
 }
 
-namespace streambridge {
+namespace patientzero {
 
 class Processor final : public Steinberg::Vst::AudioEffect, public Steinberg::Vst::IPrefetchableSupport {
 public:
@@ -68,4 +68,4 @@ private:
     std::uint64_t instance_token_ = 0;
 };
 
-}  // namespace streambridge
+}  // namespace patientzero

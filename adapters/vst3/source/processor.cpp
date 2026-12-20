@@ -16,7 +16,7 @@
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
-namespace streambridge {
+namespace patientzero {
 
 namespace {
 std::uint64_t qpc() noexcept { return sb::win::qpc_now(); }
@@ -44,7 +44,7 @@ std::wstring report_path() {
     if (n == 0 || n >= 1024) return {};
     const DWORD attr = ::GetFileAttributesW(dir);
     if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY)) return {};
-    return std::wstring(dir) + L"\\streambridge-send-" + std::to_wstring(::GetCurrentProcessId()) + L".jsonl";
+    return std::wstring(dir) + L"\\patient-zero-" + std::to_wstring(::GetCurrentProcessId()) + L".jsonl";
 }
 }  // namespace
 
@@ -267,4 +267,4 @@ tresult PLUGIN_API Processor::getState(IBStream* state) {
     return kResultOk;
 }
 
-}  // namespace streambridge
+}  // namespace patientzero

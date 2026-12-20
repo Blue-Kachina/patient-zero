@@ -83,9 +83,9 @@ private:
 struct RouteNames {
     std::wstring writer, reader, audio;
 };
-// Production: Local\StreamBridge.v1.<sid>.<bus>.{Writer,Reader,Audio}.
+// Production: Local\PatientZero.v1.<sid>.<bus>.{Writer,Reader,Audio}.
 // A non-empty test_tag selects an isolated test namespace:
-// Local\StreamBridgeTest.<tag>.v1.<sid>.<bus>.*  (never used by product builds).
+// Local\PatientZeroTest.<tag>.v1.<sid>.<bus>.*  (never used by product builds).
 [[nodiscard]] RouteNames make_route_names(std::wstring_view logon_sid, std::uint32_t route,
                                           std::wstring_view test_tag = {});
 [[nodiscard]] bool parse_route_letter(std::string_view s, std::uint32_t& route) noexcept;  // "A".."H" or "1".."8"

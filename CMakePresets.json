@@ -32,7 +32,7 @@
       "name": "ipc-win-x64",
       "inherits": "core-win-x64",
       "displayName": "Core + two-process IPC integration (opt-in)",
-      "description": "Adds T05-T07 two-process scenarios. Creates only Local\\StreamBridgeTest.* objects; no host, no network.",
+      "description": "Adds T05-T07 two-process scenarios. Creates only Local\\PatientZeroTest.* objects; no host, no network.",
       "binaryDir": "${sourceDir}/out/ipc",
       "cacheVariables": {
         "SB_ENABLE_INTEGRATION_TESTS": "ON"

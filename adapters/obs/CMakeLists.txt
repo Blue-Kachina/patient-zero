@@ -11,7 +11,7 @@ include(compilerconfig)
 include(defaults)
 include(helpers)
 
-# StreamBridge: the shared core is C++20 (docs/07). The template's compiler_common defaults to 17.
+# Patient Zero: the shared core is C++20 (docs/07). The template's compiler_common defaults to 17.
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED TRUE)
 set(SB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
@@ -44,7 +44,7 @@ if(ENABLE_QT)
   )
 endif()
 
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.cpp src/streambridge-source.cpp src/streambridge-source.hpp)
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.cpp src/patient-zero-source.cpp src/patient-zero-source.hpp)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE sb-src sb-win sb-core)
 target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE /W4 /WX)
 

@@ -18,7 +18,7 @@ add_library(sb-core STATIC
     include/sb/spsc_queue.hpp
     include/sb/state.hpp
     include/sb/wire_ring.hpp)
-add_library(StreamBridge::core ALIAS sb-core)
+add_library(PatientZero::core ALIAS sb-core)
 target_include_directories(sb-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 sb_target_defaults(sb-core)
 set_target_properties(sb-core PROPERTIES OUTPUT_NAME sb-core)

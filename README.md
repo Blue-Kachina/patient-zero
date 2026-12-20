@@ -1,10 +1,10 @@
-# StreamBridge
+# Patient Zero · Otitis Media
 
 **Implementation brief · revision 1.0 · 19 December 2026 · Windows 11 x64**
 
 Capture the mix heard at a specific insert in Cubase as an independent OBS source. The musician continues monitoring through the MOTU 896HD. OBS can disappear mid-performance without interrupting the guitar.
 
-This is a project starting point. The documents specify two plug-ins and the tests that establish whether they work. Only the offline reference tools have been run. The C++ implementation, Windows builds and host qualification are outstanding. StreamBridge is a working name.
+This is a project starting point. The documents specify two plug-ins and the tests that establish whether they work. Only the offline reference tools have been run. The C++ implementation, Windows builds and host qualification are outstanding. The product is **Patient Zero** by Otitis Media ([R3](docs/01-product.md#decision-log--revisions)). Its eight routes A–H are called **output vectors** in everything a user sees; the specification keeps "route" as the technical term.
 
 ## Start here
 
@@ -16,7 +16,7 @@ This is a project starting point. The documents specify two plug-ins and the tes
 
 ## What the musician will do
 
-Insert **StreamBridge Send** after the final processor on Stereo Out. Select **A**. In OBS, add **StreamBridge Audio**, select **A**, and record. The insert is transparent, so monitoring stays in Cubase. No extra application, virtual sound card, dummy media loop, VST2 host or OBS audio filter is involved.
+Insert **Patient Zero** after the final processor on Stereo Out. Set its **Output vector** to **A**. In OBS, add a **Patient Zero** source, set its output vector to **A**, and record. The insert is transparent, so monitoring stays in Cubase. No extra application, virtual sound card, dummy media loop, VST2 host or OBS audio filter is involved.
 
 ```text
 Cubase audio engine ──► Send insert ───────────────────► MOTU ASIO ──► headphones

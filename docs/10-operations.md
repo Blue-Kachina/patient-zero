@@ -2,15 +2,15 @@
 
 [Build and staging](07-build.md) / [Recording drill](09-verification.md) / [Trial sheet](../records/trial-template.md)
 
-Use after the binaries are built. The menu names for StreamBridge are proposed product labels. Cubase settings below follow its version 16 Windows documentation. Check the exact host build in About.
+Use after the binaries are built. Product labels follow [R3](01-product.md#decision-log--revisions): Patient Zero by Otitis Media, with routes shown as **output vectors**. Cubase settings below follow its version 16 Windows documentation. Check the exact host build in About.
 
 ## First connection
 
 1. Start with the portable OBS profile and a copy of the Cubase project. Keep the MOTU selected in **Edit → Settings → Audio**. Retain the working ASIO buffer. For the first trial use a 48 kHz project and stereo 48 kHz OBS. Use an existing test project or a new one to avoid modifying the sample rate of an actual song.
-2. In the Cubase MixConsole, add **StreamBridge Send** in a post-fader insert slot on **Stereo Out** after the processing you want to capture. Choose **A** in the plug-in's generic editor and ensure bypass is off. The default selection is Off. An insert hears what reaches that position. Monitor-only Control Room processing and direct hardware monitoring may be outside that path.
-3. In OBS, in the active scene choose **Sources → + → StreamBridge Audio → Create New**. Name it `Cubase Master` and select **A**. Keep the source at 0 dB, assign the desired recording/stream track and set monitoring to **Monitor Off**. Listen through the MOTU. Mute any other capture path carrying the same mix.
+2. In the Cubase MixConsole, add **Patient Zero** in a post-fader insert slot on **Stereo Out** after the processing you want to capture. Set **Output vector** to **A** in the plug-in's generic editor and ensure bypass is off. The default selection is Off. An insert hears what reaches that position. Monitor-only Control Room processing and direct hardware monitoring may be outside that path.
+3. In OBS, in the active scene choose **Sources → + → Patient Zero → Create New**. Name it `Cubase Master` and set its output vector to **A**. Keep the source at 0 dB, assign the desired recording/stream track and set monitoring to **Monitor Off**. Listen through the MOTU. Mute any other capture path carrying the same mix.
 4. Wait for a connection and play a known test signal. Check stereo meters. Move the Cubase master fader down and confirm the OBS signal follows. Return it to unity. Make and review the short recording in [09](09-verification.md).
-5. Reuse the source via **Add Existing** in another scene. Save the Cubase project and OBS collection. Restart either application and verify automatic recovery. Check the selected route before every performance.
+5. Reuse the source via **Add Existing** in another scene. Save the Cubase project and OBS collection. Restart either application and verify automatic recovery. Check the selected output vector before every performance.
 
 ## Picking the signal
 
@@ -34,7 +34,7 @@ Make a test recording with a visible and audible event. Define Δ = audio onset 
 | Effect absent in Cubase | Inspect whole bundle, plug-in blocklist and validator result. | Confirm Windows x64, correct user location, no stale duplicate, restart and rescan. |
 | No source entry in OBS | Inspect current startup log for module name and loaded path. | Check DLL name, dependency search, architecture and libobs build API. Avoid Safe Mode when testing third-party modules. |
 | Waiting for sender | Compare A–H, plug-in activation, device rate, user session and `sb-inspect` output. | Select a supported rate, matching bus and same non-elevated logon. Confirm the project is active. |
-| Busy or wrong performance | Look for duplicated tracks/projects or an independently created OBS input. | Pick another route or reuse the existing OBS source. Re-arm a conflicted sender via Off. |
+| Busy or wrong performance | Look for duplicated tracks/projects or an independently created OBS input. | Pick another output vector or reuse the existing OBS source. Re-arm a conflicted sender via Off. |
 | Live playing works but playback is silent | Read callback-mode counters. | In Cubase 16 use **Edit → Settings → Plug-ins → Effects → Plug-in Information** and test deactivating ASIO-Guard for this effect. Confirm with a repeat recording before retaining the change. |
 | First note missing after quiet passage | Compare delivered zero frames with absent callbacks. | In a test profile check **Edit → Settings → Plug-ins → Advanced** and compare the suspend-on-silence option on and off. Record a T16 result. |
 | OBS meter moves but recording is silent | Inspect recording track selection and source assignment. | Check the selected audio stream in the player or extract it with FFmpeg. |

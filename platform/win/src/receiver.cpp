@@ -607,7 +607,7 @@ bool ReceiverEngine::pop_log_line(char* out, std::size_t size) noexcept {
     const Impl::LogItem it = m.log_q[tail % m.log_q.size()];
     m.log_tail.store(tail + 1, std::memory_order_release);
     const char letter = it.route >= 1 && it.route <= 8 ? static_cast<char>('A' + it.route - 1) : '-';
-    std::snprintf(out, size, "route %c: %s -> %s (gaps %llu, starvations %llu, reconnects %llu)", letter,
+    std::snprintf(out, size, "vector %c: %s -> %s (gaps %llu, starvations %llu, reconnects %llu)", letter,
                   to_code(it.from), to_code(it.to), static_cast<unsigned long long>(it.gaps),
                   static_cast<unsigned long long>(it.starvations), static_cast<unsigned long long>(it.reconnects));
     return true;
@@ -670,31 +670,31 @@ std::string describe(const RxSnapshot& s) {
     char b[256];
     switch (s.status) {
         case RxStatus::inactive: std::snprintf(b, sizeof b, "Inactive (not shown in any active view)."); break;
-        case RxStatus::off: std::snprintf(b, sizeof b, "Select A-H to capture a sender."); break;
-        case RxStatus::wait: std::snprintf(b, sizeof b, "Waiting for a sender on %c.", letter); break;
+        case RxStatus::off: std::snprintf(b, sizeof b, "Select output vector A-H to capture a sender."); break;
+        case RxStatus::wait: std::snprintf(b, sizeof b, "Waiting for a sender on vector %c.", letter); break;
         case RxStatus::busy:
-            std::snprintf(b, sizeof b, "%c is in use. Add the existing source or select another route.", letter);
+            std::snprintf(b, sizeof b, "Vector %c is in use. Add the existing source or select another output vector.", letter);
             break;
-        case RxStatus::prime: std::snprintf(b, sizeof b, "Connected to %c. Filling receiver buffer.", letter); break;
+        case RxStatus::prime: std::snprintf(b, sizeof b, "Connected to vector %c. Filling receiver buffer.", letter); break;
         case RxStatus::live:
-            std::snprintf(b, sizeof b, "%c - %.1f kHz stereo - %u ms buffered - %+.0f ppm - %llu gaps", letter,
+            std::snprintf(b, sizeof b, "Vector %c - %.1f kHz stereo - %u ms buffered - %+.0f ppm - %llu gaps", letter,
                           static_cast<double>(s.input_rate) / 1000.0, static_cast<unsigned>(s.buffered_frames / 48),
                           s.correction_ppm, static_cast<unsigned long long>(s.gaps));
             break;
-        case RxStatus::quiet: std::snprintf(b, sizeof b, "Connected to %c. Waiting for real-time audio.", letter); break;
+        case RxStatus::quiet: std::snprintf(b, sizeof b, "Connected to vector %c. Waiting for real-time audio.", letter); break;
         case RxStatus::mode: {
             static const char* names[] = {"eligible", "waiting", "bypass", "prefetch", "offline"};
-            std::snprintf(b, sizeof b, "Sender on %c reports %s.", letter, s.sender_mode <= 4 ? names[s.sender_mode] : "unknown mode");
+            std::snprintf(b, sizeof b, "Sender on vector %c reports %s.", letter, s.sender_mode <= 4 ? names[s.sender_mode] : "unknown mode");
             break;
         }
         case RxStatus::format:
             std::snprintf(b, sizeof b, "Set OBS to 48 kHz stereo (now %u Hz, %u channels).", s.host_rate, s.host_channels);
             break;
-        case RxStatus::version: std::snprintf(b, sizeof b, "Sender and receiver formats differ on %c. Install the matching pair.", letter); break;
-        case RxStatus::access: std::snprintf(b, sizeof b, "Access denied on %c. Check Windows logon and elevation.", letter); break;
-        case RxStatus::stale: std::snprintf(b, sizeof b, "Publisher on %c stopped responding. Reconnecting.", letter); break;
+        case RxStatus::version: std::snprintf(b, sizeof b, "Sender and receiver formats differ on vector %c. Install the matching pair.", letter); break;
+        case RxStatus::access: std::snprintf(b, sizeof b, "Access denied on vector %c. Check Windows logon and elevation.", letter); break;
+        case RxStatus::stale: std::snprintf(b, sizeof b, "Publisher on vector %c stopped responding. Reconnecting.", letter); break;
         case RxStatus::rate:
-            std::snprintf(b, sizeof b, "Sender on %c uses an unsupported rate. Use 44.1, 48 or 96 kHz.", letter);
+            std::snprintf(b, sizeof b, "Sender on vector %c uses an unsupported rate. Use 44.1, 48 or 96 kHz.", letter);
             break;
         default: std::snprintf(b, sizeof b, "Unknown state."); break;
     }
@@ -707,7 +707,7 @@ std::string describe_details(const RxSnapshot& s) {
     const double depth_ms_min = s.depth_min / 48.0, depth_ms_max = s.depth_max / 48.0;
     std::snprintf(
         b, sizeof b,
-        "Route %c - %s - last error %s\n"
+        "Vector %c - %s - last error %s\n"
         "Sender %.1f kHz, pre-pop depth %u..%u frames (%.1f..%.1f ms), correction %+.1f ppm\n"
         "Lateness p99 %.1f ms, max %.1f ms\n"
         "Gaps %llu (%llu frames dropped), IPC drops %llu, stale %llu, starvations %llu, overruns %llu\n"

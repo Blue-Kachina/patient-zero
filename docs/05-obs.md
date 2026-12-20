@@ -8,16 +8,16 @@ Create a native C++ module using the official OBS plug-in template, with a thin 
 
 | Item | Stable value |
 |---|---|
-| Module stem, directory and DLL base name | `streambridge-obs` |
-| Source type ID | `streambridge_audio_v1` |
-| Display name | StreamBridge Audio |
+| Module stem, directory and DLL base name | `patient-zero-obs` |
+| Source type ID | `patient_zero_audio_v1` |
+| Display name | Patient Zero ([R3](01-product.md#decision-log--revisions)); the route property is labelled "Output vector" |
 | Type | `OBS_SOURCE_TYPE_INPUT` |
 | Flags | `OBS_SOURCE_AUDIO \| OBS_SOURCE_DO_NOT_DUPLICATE` |
 | Output | Stereo planar float32, 48,000 frames/s, left plane 0, right plane 1 |
 | Persisted setting | `route` integer, 0 unassigned, 1–8 A–H, default 0 |
 | Optional property | Read-only status snapshot and a refresh button |
 
-Use `OBS_DECLARE_MODULE()` and `OBS_MODULE_USE_DEFAULT_LOCALE("streambridge-obs", "en-US")`. In `obs_module_load` construct a zero-initialized `obs_source_info`, assign named fields and call `obs_register_source`. Keep identifiers and callback addresses alive for module lifetime. Use a source's private state for all per-source data. No process-wide audio singleton. No `audio_render`, video methods, filter callback, render thread hook or custom output object is needed [O3–O5].
+Use `OBS_DECLARE_MODULE()` and `OBS_MODULE_USE_DEFAULT_LOCALE("patient-zero-obs", "en-US")`. In `obs_module_load` construct a zero-initialized `obs_source_info`, assign named fields and call `obs_register_source`. Keep identifiers and callback addresses alive for module lifetime. Use a source's private state for all per-source data. No process-wide audio singleton. No `audio_render`, video methods, filter callback, render thread hook or custom output object is needed [O3–O5].
 
 ### Callbacks
 
@@ -86,11 +86,11 @@ Check the exact declaration against the chosen libobs headers. If a header uses 
 
 | Code | Suggested operator message |
 |---|---|
-| OFF | Select A–H to capture a sender. |
-| WAIT | Waiting for Cubase on A. |
-| BUSY | A is in use. Add the existing source or select another route. |
-| PRIME | Connected to A. Filling receiver buffer. |
-| LIVE | A · 48 kHz stereo · 39 ms buffered · 0 gaps (example values). |
+| OFF | Select output vector A–H to capture a sender. |
+| WAIT | Waiting for a sender on vector A. |
+| BUSY | Vector A is in use. Add the existing source or select another output vector. |
+| PRIME | Connected to vector A. Filling receiver buffer. |
+| LIVE | Vector A · 48 kHz stereo · 39 ms buffered · 0 gaps (example values). |
 | QUIET | Connected. Waiting for real-time audio. |
 | MODE | Cubase reports prefetch, offline or bypass. Show the actual mode. |
 | FORMAT | Set OBS to 48 kHz stereo. |

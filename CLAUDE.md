@@ -1,4 +1,4 @@
-# StreamBridge implementation instructions
+# Patient Zero implementation instructions
 
 This repository starts as a specification plus independent reference tests. Build a Windows x64 VST3 audio effect for Cubase and a native libobs audio input in separate binaries. Neither plug-in owns the ASIO device. Read [README](README.md), [work plan](docs/08-delivery.md), [progress](records/progress.md) and the technical chapters referenced by the current milestone. Start at the earliest unverified dependency. The user may request a different scope.
 

@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
   M4 first recorded vertical slice (docs/08 M4, docs/09 T11 recording drill), harness level:
-  the real StreamBridge Send VST3 (loaded by the SDK test host sb-vst3-host in place of Cubase)
-  -> the real streambridge-obs source in an ISOLATED portable OBS -> 16-bit WAV of mix track 1
+  the real Patient Zero VST3 (loaded by the SDK test host sb-vst3-host in place of Cubase)
+  -> the real patient-zero-obs source in an ISOLATED portable OBS -> 16-bit WAV of mix track 1
   -> verification/audio_check.py.
 
 .DESCRIPTION
@@ -31,7 +31,7 @@ $BinDir = (Resolve-Path $BinDir).Path
 if ($HostRoot -like "$env:ProgramFiles*" -or $HostRoot -like "$env:APPDATA*") { throw "refusing non-isolated host $HostRoot" }
 if (-not (Test-Path (Join-Path $HostRoot 'portable_mode.txt'))) { throw "$HostRoot is not a portable OBS" }
 $vstHost = (Resolve-Path (Join-Path $SendDir 'bin\Release\sb-vst3-host.exe')).Path
-$bundle = (Resolve-Path (Join-Path $SendDir 'VST3\Release\streambridge-send.vst3')).Path
+$bundle = (Resolve-Path (Join-Path $SendDir 'VST3\Release\patient-zero.vst3')).Path
 $hostName = Split-Path $HostRoot -Leaf
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $outDir = Join-Path $repo "out\m4\trial-$hostName-$stamp"
@@ -62,24 +62,24 @@ $root = Join-Path $repo "out\m4\host-$hostName"
 robocopy $HostRoot $root /MIR /NFL /NDL /NJH /NJS /XD (Join-Path $HostRoot 'config\obs-studio\logs') (Join-Path $HostRoot 'config\obs-studio\crashes') (Join-Path $HostRoot 'config\obs-studio\profiler_data') | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "host copy failed ($LASTEXITCODE)" }
 foreach ($m in @(
-        @{ Dll = 'adapters\obs\build_x64\RelWithDebInfo\streambridge-obs.dll'; Name = 'streambridge-obs'; Locale = 'adapters\obs\data\locale\en-US.ini' },
-        @{ Dll = 'out\m3a\obs-driver\build_x64\RelWithDebInfo\streambridge-m3a-driver.dll'; Name = 'streambridge-m3a-driver'; Locale = 'out\m3a\obs-driver\data\locale\en-US.ini' })) {
+        @{ Dll = 'adapters\obs\build_x64\RelWithDebInfo\patient-zero-obs.dll'; Name = 'patient-zero-obs'; Locale = 'adapters\obs\data\locale\en-US.ini' },
+        @{ Dll = 'out\m3a\obs-driver\build_x64\RelWithDebInfo\patient-zero-m3a-driver.dll'; Name = 'patient-zero-m3a-driver'; Locale = 'out\m3a\obs-driver\data\locale\en-US.ini' })) {
     New-Item -ItemType Directory -Force (Join-Path $root 'obs-plugins\64bit'), (Join-Path $root "data\obs-plugins\$($m.Name)\locale") | Out-Null
     Copy-Item (Join-Path $repo $m.Dll) (Join-Path $root 'obs-plugins\64bit\') -Force
     Copy-Item (Join-Path $repo $m.Locale) (Join-Path $root "data\obs-plugins\$($m.Name)\locale\") -Force
 }
 $cfg = Join-Path $root 'config\obs-studio'
 $sceneUuid = [guid]::NewGuid().ToString(); $srcUuid = [guid]::NewGuid().ToString()
-# One active scene, one StreamBridge source on route A at 0 dB, no filters, monitoring off; the
+# One active scene, one Patient Zero source on route A at 0 dB, no filters, monitoring off; the
 # global desktop/mic devices are absent from the collection (disabled).
 $collection = [ordered]@{
     name = 'SBM4'
     sources = @(
         [ordered]@{ name = 'Scene'; uuid = $sceneUuid; id = 'scene'; versioned_id = 'scene'
             settings = [ordered]@{ id_counter = 1; custom_size = $false
-                items = @([ordered]@{ name = 'StreamBridge A'; source_uuid = $srcUuid; visible = $true; locked = $false; id = 1 }) }
+                items = @([ordered]@{ name = 'Patient Zero A'; source_uuid = $srcUuid; visible = $true; locked = $false; id = 1 }) }
             mixers = 0; enabled = $true; muted = $false },
-        [ordered]@{ name = 'StreamBridge A'; uuid = $srcUuid; id = 'streambridge_audio_v1'; versioned_id = 'streambridge_audio_v1'
+        [ordered]@{ name = 'Patient Zero A'; uuid = $srcUuid; id = 'patient_zero_audio_v1'; versioned_id = 'patient_zero_audio_v1'
             settings = [ordered]@{ route = 1 }; mixers = 255; volume = 1.0; balance = 0.5; enabled = $true; muted = $false
             monitoring_type = 0 })
     groups = @(); scene_order = @([ordered]@{ name = 'Scene' })
@@ -155,7 +155,7 @@ function Invoke-Take([string]$Take, [string[]]$StateArgs) {
     Check ([bool]($text -match 'SBDRV RESULT=PASS')) "$Take driver RESULT=PASS"
     Check ($closeRequested) "$Take driver finished before the timeout"
     Check (-not $forced) "$Take OBS closed gracefully"
-    Check ([bool]($text -match 'SBDRV driver unloaded') -and [bool]($text -match '\[streambridge-obs\] unloaded')) "$Take modules unloaded"
+    Check ([bool]($text -match 'SBDRV driver unloaded') -and [bool]($text -match '\[patient-zero-obs\] unloaded')) "$Take modules unloaded"
     $crash = Get-ChildItem (Join-Path $cfg 'crashes') -ErrorAction SilentlyContinue | Where-Object LastWriteTime -gt $obsStart
     Check (-not [bool]$crash) "$Take no crash report"
 
@@ -180,8 +180,8 @@ function Invoke-Take([string]$Take, [string[]]$StateArgs) {
 Invoke-Take 'take1' @('--route', 'A')
 # "Reopen": OBS saved the collection on exit; the source must still be there on route A.
 $saved = Get-Content $collectionFile -Raw | ConvertFrom-Json
-$sbs = @($saved.sources | Where-Object id -eq 'streambridge_audio_v1')
-Check ($sbs.Count -eq 1 -and $sbs[0].settings.route -eq 1 -and $sbs[0].name -eq 'StreamBridge A') 'OBS-saved collection keeps one StreamBridge source on route A'
+$sbs = @($saved.sources | Where-Object id -eq 'patient_zero_audio_v1')
+Check ($sbs.Count -eq 1 -and $sbs[0].settings.route -eq 1 -and $sbs[0].name -eq 'Patient Zero A') 'OBS-saved collection keeps one Patient Zero source on route A'
 Copy-Item $collectionFile (Join-Path $outDir 'collection-after-take1.json')
 Invoke-Take 'take2' @('--load-state', (Join-Path $outDir 'state-take1.bin'))
 $loaded = Get-Content (Join-Path $outDir 'host-take2.jsonl') | Where-Object { $_ -like '*state_loaded*' } | ConvertFrom-Json

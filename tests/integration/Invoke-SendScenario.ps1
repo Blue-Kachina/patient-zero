@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  M3b two-process scenarios: StreamBridge Send loaded by the SDK test host (sb-vst3-host) and an
+  M3b two-process scenarios: Patient Zero loaded by the SDK test host (sb-vst3-host) and an
   independent reader process (sb-consume). docs/08 M3b, docs/09 T09/T10 (harness level).
 
 .DESCRIPTION
@@ -18,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $repo
 $host_exe = (Resolve-Path (Join-Path $SendDir 'bin\Release\sb-vst3-host.exe')).Path
-$bundle = (Resolve-Path (Join-Path $SendDir 'VST3\Release\streambridge-send.vst3')).Path
+$bundle = (Resolve-Path (Join-Path $SendDir 'VST3\Release\patient-zero.vst3')).Path
 $BinDir = (Resolve-Path $BinDir).Path
 $dir = Join-Path $repo (Join-Path $WorkRoot ("{0}-{1}" -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $Scenario))
 New-Item -ItemType Directory -Force $dir | Out-Null
@@ -155,7 +155,7 @@ try {
             Check ($cs.offset_runs -eq 1 -and $cs.gaps -eq 0) "duplicate sender activated later on the same route never mixed into or took over the stream (one run, exact counter)"
             Check ($cs.frames_verified -ge $hs.frames - 48000) "first sender delivered $($cs.frames_verified) frames"
             $sp = @(Get-Events $h | Where-Object event -eq 'status_param' | Sort-Object instance)
-            Check ($sp.Count -eq 2 -and $sp[0].last -eq 'Sending' -and $sp[1].last -eq 'Route in use') "the losing duplicate shows 'Route in use' on its own Status; the winner shows Sending ($($sp[0].last) / $($sp[1].last))"
+            Check ($sp.Count -eq 2 -and $sp[0].last -eq 'Sending' -and $sp[1].last -eq 'Vector in use') "the losing duplicate shows 'Route in use' on its own Status; the winner shows Sending ($($sp[0].last) / $($sp[1].last))"
         }
         'm3b-restore' {
             $ca = Start-Consumer 'A' @('--signal', 'counter', '--counter-offset', '--seconds', '10', '--exit-on-closing') 'consumerA'

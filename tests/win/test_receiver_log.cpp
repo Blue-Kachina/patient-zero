@@ -83,7 +83,7 @@ SB_TEST(m6_transition_log_is_queued_throttled_and_never_written_by_the_worker) {
     std::string first;
     while (engine.pop_log_line(line, sizeof line)) {
         if (n == 0) first = line;
-        SB_CHECK(std::strncmp(line, "route ", 6) == 0);
+        SB_CHECK(std::strncmp(line, "vector ", 7) == 0);  // R3 user-facing name
         SB_CHECK(std::strstr(line, " -> ") != nullptr);
         ++n;
     }

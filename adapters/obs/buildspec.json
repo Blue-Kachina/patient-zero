@@ -33,13 +33,13 @@
     },
     "platformConfig": {
         "macos": {
-            "bundleId": "invalid.streambridge.obs"
+            "bundleId": "invalid.otitismedia.patientzero.obs"
         }
     },
-    "name": "streambridge-obs",
-    "displayName": "StreamBridge Audio",
+    "name": "patient-zero-obs",
+    "displayName": "Patient Zero",
     "version": "0.1.0",
-    "author": "StreamBridge contributors",
-    "website": "https://example.invalid/streambridge",
+    "author": "Otitis Media",
+    "website": "https://example.invalid/patient-zero",
     "email": "noreply@example.invalid"
 }

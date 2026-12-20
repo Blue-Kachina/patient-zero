@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // In-process Win32 tests of sb-win (docs/03 names, DACL, leases, writer/reader lifetime).
-// Uses a per-process test namespace (Local\StreamBridgeTest.<tag>...), never product names.
+// Uses a per-process test namespace (Local\PatientZeroTest.<tag>...), never product names.
 // Two-process behaviour (T05-T07) is covered by tests/integration.
 #include <string>
 #include <thread>
@@ -38,12 +38,12 @@ SB_TEST(logon_sid_is_canonical_and_names_follow_contract) {
     if (p) ::LocalFree(p);
 
     const RouteNames n = make_route_names(L"S-1-5-5-0-123", 1);
-    SB_CHECK(n.writer == L"Local\\StreamBridge.v1.S-1-5-5-0-123.1.Writer");
-    SB_CHECK(n.reader == L"Local\\StreamBridge.v1.S-1-5-5-0-123.1.Reader");
-    SB_CHECK(n.audio == L"Local\\StreamBridge.v1.S-1-5-5-0-123.1.Audio");
-    SB_CHECK(make_route_names(L"S-1-5-5-0-123", 8).audio == L"Local\\StreamBridge.v1.S-1-5-5-0-123.8.Audio");
+    SB_CHECK(n.writer == L"Local\\PatientZero.v1.S-1-5-5-0-123.1.Writer");
+    SB_CHECK(n.reader == L"Local\\PatientZero.v1.S-1-5-5-0-123.1.Reader");
+    SB_CHECK(n.audio == L"Local\\PatientZero.v1.S-1-5-5-0-123.1.Audio");
+    SB_CHECK(make_route_names(L"S-1-5-5-0-123", 8).audio == L"Local\\PatientZero.v1.S-1-5-5-0-123.8.Audio");
     SB_CHECK(make_route_names(L"S-1-5-5-0-123", 3, L"t1").audio ==
-             L"Local\\StreamBridgeTest.t1.v1.S-1-5-5-0-123.3.Audio");
+             L"Local\\PatientZeroTest.t1.v1.S-1-5-5-0-123.3.Audio");
     std::uint32_t r = 0;
     SB_CHECK(parse_route_letter("A", r) && r == 1);
     SB_CHECK(parse_route_letter("h", r) && r == 8);

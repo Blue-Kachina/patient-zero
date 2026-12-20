@@ -7,16 +7,16 @@
 #include "public.sdk/source/main/pluginfactory_constexpr.h"
 #include "version.h"
 
-#define stringPluginName "StreamBridge Send"
+#define stringPluginName "Patient Zero"
 
 BEGIN_FACTORY_DEF(stringCompanyName, stringCompanyWeb, stringCompanyEmail, 2)
 
-DEF_CLASS(streambridge::kProcessorUID, Steinberg::PClassInfo::kManyInstances, kVstAudioEffectClass, stringPluginName,
+DEF_CLASS(patientzero::kProcessorUID, Steinberg::PClassInfo::kManyInstances, kVstAudioEffectClass, stringPluginName,
           Steinberg::Vst::kDistributable, "Fx", FULL_VERSION_STR, kVstVersionString,
-          streambridge::Processor::createInstance, nullptr)
+          patientzero::Processor::createInstance, nullptr)
 
-DEF_CLASS(streambridge::kControllerUID, Steinberg::PClassInfo::kManyInstances, kVstComponentControllerClass,
+DEF_CLASS(patientzero::kControllerUID, Steinberg::PClassInfo::kManyInstances, kVstComponentControllerClass,
           stringPluginName " Controller", 0, "", FULL_VERSION_STR, kVstVersionString,
-          streambridge::Controller::createInstance, nullptr)
+          patientzero::Controller::createInstance, nullptr)
 
 END_FACTORY

@@ -5,7 +5,7 @@
 #include "pluginterfaces/base/funknown.h"
 #include "pluginterfaces/vst/vsttypes.h"
 
-namespace streambridge {
+namespace patientzero {
 
 static DECLARE_UID(kProcessorUID, 0xB1D65FF0, 0x074444FA, 0xA72CEF6E, 0xF031DF59);
 static DECLARE_UID(kControllerUID, 0x632FEA21, 0x368D4BBC, 0xB4C68B2A, 0xC3BD78B0);
@@ -17,4 +17,4 @@ constexpr Steinberg::Vst::ParamID kBypassParam = 101;
 constexpr Steinberg::Vst::ParamID kStatusParam = 102;
 constexpr int kStatusCount = 9;
 
-}  // namespace streambridge
+}  // namespace patientzero

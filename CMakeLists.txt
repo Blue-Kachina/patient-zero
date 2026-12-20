@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
-# StreamBridge portable core, standalone tools and tests.
+# Patient Zero portable core, standalone tools and tests.
 # Builds without Cubase, OBS, Steinberg headers or a sound card (CLAUDE.md).
 # Host adapters have independent entry points: adapters/vst3 and adapters/obs.
 cmake_minimum_required(VERSION 3.25...4.0)
 
-project(StreamBridge
+project(PatientZero
     VERSION 0.1.0
-    DESCRIPTION "StreamBridge portable core"
+    DESCRIPTION "Patient Zero portable core"
     LANGUAGES CXX)
 
 if(PROJECT_IS_TOP_LEVEL)
@@ -15,7 +15,7 @@ if(PROJECT_IS_TOP_LEVEL)
     set(CMAKE_CXX_EXTENSIONS OFF)
 endif()
 
-option(SB_BUILD_TESTS "Build StreamBridge unit tests" ${PROJECT_IS_TOP_LEVEL})
+option(SB_BUILD_TESTS "Build Patient Zero unit tests" ${PROJECT_IS_TOP_LEVEL})
 option(SB_ENABLE_ASAN "Build core and tests with AddressSanitizer" OFF)
 # Integration tests touch real Win32 IPC or host binaries; they stay opt-in.
 option(SB_ENABLE_INTEGRATION_TESTS "Register opt-in integration tests" OFF)

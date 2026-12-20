@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-// sb-vst3-host: TEST-ONLY real-time harness for StreamBridge Send built on the VST3 SDK hosting
+// sb-vst3-host: TEST-ONLY real-time harness for Patient Zero built on the VST3 SDK hosting
 // classes (docs/08 M3b: "If Cubase is unavailable, the SDK harness can prove callback logic").
 // Loads the bundle by path (never from a system plug-in folder), runs the documented call
 // sequence, paces blocks in real time, injects parameter/mode/state events on a timeline and
 // null-tests every output block against its input. An independent sb-consume reads the route.
 //
-//   sb-vst3-host --plugin out/send/VST3/RelWithDebInfo/streambridge-send.vst3 --route A
+//   sb-vst3-host --plugin out/send/VST3/RelWithDebInfo/patient-zero.vst3 --route A
 //                --seconds 10 --block 128 --sample-size 32 --signal counter
 //                [--at MS:ACTION ...] [--checks] [--instances 2 --signal2 stereo-id] [--json]
 //
@@ -63,7 +63,7 @@ bool g_no_output_params = false;
 constexpr ParamID kRoute = 100, kBypass = 101, kStatus = 102;
 constexpr int kStatusCount = 9;
 const char* const kStatusNames[kStatusCount] = {"Inactive", "Off", "Rate not supported", "Connecting",
-                                                "Waiting for old route", "Connected", "Sending", "Route in use",
+                                                "Waiting for old vector", "Connected", "Sending", "Vector in use",
                                                 "Error, retrying"};
 
 int usage(const char* why) {
@@ -316,6 +316,8 @@ void contract_checks(Instance& in, Checks& c) {
             route_ok = route_ok && s[0] == 'A' && s[1] == 0;
             in.ctrl->getParamStringByValue(kRoute, 0.0, s);
             route_ok = route_ok && s[0] == 'O';
+            static const char16_t kTitle[] = u"Output vector";  // R3 user-facing name
+            for (std::size_t k = 0; k < std::size(kTitle); ++k) route_ok = route_ok && pi.title[k] == kTitle[k];
         }
         if (pi.id == kStatus) {
             status_ok = pi.stepCount == kStatusCount - 1 && (pi.flags & ParameterInfo::kIsReadOnly) &&
@@ -323,14 +325,14 @@ void contract_checks(Instance& in, Checks& c) {
                         !(pi.flags & ParameterInfo::kIsBypass);
             String128 s{};
             in.ctrl->getParamStringByValue(kStatus, 7.0 / 8.0, s);
-            status_ok = status_ok && s[0] == 'R' && s[1] == 'o';  // "Route in use"
+            status_ok = status_ok && s[0] == 'V' && s[1] == 'e';  // "Vector in use"
         }
         if (pi.id == kBypass) {
             bypass_ok = pi.stepCount == 1 && (pi.flags & ParameterInfo::kIsBypass) &&
                         (pi.flags & ParameterInfo::kCanAutomate) && pi.defaultNormalizedValue == 0.0;
         }
     }
-    c.check(route_ok, "Route: ParamID 100, list Off,A..H, 8 steps, kIsList, not automatable, default Off");
+    c.check(route_ok, "Output vector: ParamID 100, list Off,A..H, 8 steps, kIsList, not automatable, default Off");
     c.check(bypass_ok, "Bypass: ParamID 101, 1 step, kIsBypass|kCanAutomate, default 0");
     c.check(status_ok, "Status: ParamID 102, read-only list of 9, not automatable, not bypass");
     c.check(in.proc->getLatencySamples() == 0, "latency 0 samples");

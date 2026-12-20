@@ -8,7 +8,7 @@
   2. Extracts it to out/hosts/obs-<version>, creates portable_mode.txt.
   3. Builds tools/probes/obs-register/probe-main.c from a clean copy of the pinned template
      (out/m0/obs-probe), stages it in the legacy portable layout:
-       obs-plugins/64bit/streambridge-m0-probe.dll, data/obs-plugins/streambridge-m0-probe/
+       obs-plugins/64bit/patient-zero-m0-probe.dll, data/obs-plugins/patient-zero-m0-probe/
      (33.0.3 measurement: root plugins/<m>/bin/64bit and config/obs-studio/plugins/<m>/bin/64bit
      are NOT scanned in portable mode; ProgramData plug-ins are skipped in portable mode.)
   4. Launches obs64.exe --portable --multi with the updater disabled, waits for the probe line,
@@ -55,7 +55,7 @@ if (-not (Test-Path $probe)) {
     robocopy $stock $probe /E /NFL /NDL /NJH /NJS /XD build_x64 (Join-Path $stock '.deps\obs-studio-31.1.1\build_x64') (Join-Path $stock '.deps\obs-studio-31.1.1\build_x86') | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
     $spec = Get-Content -Raw (Join-Path $probe 'buildspec.json') | ConvertFrom-Json
-    $spec.name = 'streambridge-m0-probe'; $spec.displayName = 'StreamBridge M0 probe'
+    $spec.name = 'patient-zero-m0-probe'; $spec.displayName = 'Patient Zero M0 probe'
     $spec | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $probe 'buildspec.json')
 }
 Copy-Item (Join-Path $repo 'tools\probes\obs-register\probe-main.c') (Join-Path $probe 'src\plugin-main.c') -Force
@@ -67,10 +67,10 @@ try {
     if ($LASTEXITCODE) { throw 'probe build failed; see out/m0/obs-probe-build.log' }
 } finally { Pop-Location }
 
-$dll = Join-Path $probe 'build_x64\RelWithDebInfo\streambridge-m0-probe.dll'
-New-Item -ItemType Directory -Force -Path (Join-Path $root 'obs-plugins\64bit'), (Join-Path $root 'data\obs-plugins\streambridge-m0-probe\locale') | Out-Null
+$dll = Join-Path $probe 'build_x64\RelWithDebInfo\patient-zero-m0-probe.dll'
+New-Item -ItemType Directory -Force -Path (Join-Path $root 'obs-plugins\64bit'), (Join-Path $root 'data\obs-plugins\patient-zero-m0-probe\locale') | Out-Null
 Copy-Item $dll (Join-Path $root 'obs-plugins\64bit\') -Force
-Copy-Item (Join-Path $probe 'data\locale\en-US.ini') (Join-Path $root 'data\obs-plugins\streambridge-m0-probe\locale\') -Force
+Copy-Item (Join-Path $probe 'data\locale\en-US.ini') (Join-Path $root 'data\obs-plugins\patient-zero-m0-probe\locale\') -Force
 
 $logs = Join-Path $root 'config\obs-studio\logs'
 $before = @(Get-ChildItem $logs -Filter *.txt -ErrorAction SilentlyContinue).Count

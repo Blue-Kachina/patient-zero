@@ -1,10 +1,10 @@
-StreamBridge licensing
+Patient Zero licensing
 ======================
 
 Everything in this repository is licensed under the MIT License below,
 except:
 
-- adapters/obs/  The StreamBridge source for OBS Studio is licensed under
+- adapters/obs/  The Patient Zero source for OBS Studio is licensed under
                  the GNU General Public License, version 2 or (at your
                  option) any later version. See adapters/obs/LICENSE.
                  Its binary also contains the MIT-licensed core and the
@@ -25,7 +25,7 @@ affiliated with or endorsed by either.
 
 MIT License
 
-Copyright (c) 2026 The StreamBridge authors
+Copyright (c) 2026 Otitis Media
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

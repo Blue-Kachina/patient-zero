@@ -2,7 +2,7 @@
 
 [Start](../README.md) / [Milestones](../docs/08-delivery.md) / [Trial form](trial-template.md)
 
-**Next action** · M7 (soak, A/V calibration, installation, notices and rollback; see [08](../docs/08-delivery.md)). A first manual Cubase smoke pass passed (Session 11, user-operated, 2026-12-19). Still open: the measured Cubase drills (T09/T10 null test and callback timing, T11 recording with `audio_check.py`), a longer independent-clock run, real system sleep and device hot-remove (T18 lab), and an OBS trial of the Session 10 receiver changes. First commands: `ctest --test-dir out/ipc -C RelWithDebInfo -LE long`, `ctest --preset core-win-x64-asan -E clock_harness`, `ctest --test-dir out/send -C Release`, `pwsh tools/scripts/Invoke-ObsM3aTrial.ps1`, `pwsh tools/scripts/Invoke-M4Trial.ps1`.
+**Next action** · M7 (soak, A/V calibration, installation, notices and rollback; see [08](../docs/08-delivery.md)). The product is now Patient Zero by Otitis Media ([R3](../docs/01-product.md#decision-log--revisions), Session 12). A first manual Cubase smoke pass passed (Session 11, user-operated, 2026-12-19). Still open: the measured Cubase drills (T09/T10 null test and callback timing, T11 recording with `audio_check.py`), a longer independent-clock run, real system sleep and device hot-remove (T18 lab), and an OBS trial of the Session 10 receiver changes. First commands: `ctest --test-dir out/ipc -C RelWithDebInfo -LE long`, `ctest --preset core-win-x64-asan -E clock_harness`, `ctest --test-dir out/send -C Release`, `pwsh tools/scripts/Invoke-ObsM3aTrial.ps1`, `pwsh tools/scripts/Invoke-M4Trial.ps1`.
 
 | Gate | Status | Required proof |
 |---|---|---|
@@ -641,6 +641,47 @@ Logs: `out/review-fix/` (not in Git). Not re-run: OBS portable trials, M4 drill,
 - The Session 10 receiver changes in OBS (the receiver dll predates them).
 
 **Next.** M7 as before. The sender in the system VST3 folder is a hand-installed test copy; to roll back, delete `streambridge-send.vst3` from that folder.
+
+### Session 12 · 19 December 2026 · Rename to Patient Zero by Otitis Media (R3)
+
+**Commit.** None (working tree only). **Intended outcome.** Apply the owner's product name and the user-facing term "output vector" for a route, before any persisted name freezes. Decision [R3](../docs/01-product.md#decision-log--revisions) was recorded first.
+
+#### Changes
+
+- **VST3:** class name "Patient Zero", vendor "Otitis Media", bundle `patient-zero.vst3`, C++ namespace `patientzero`. ParamID 100 is titled "Output vector". Status entries "Waiting for old vector" and "Vector in use". Report file `patient-zero-<pid>.jsonl`. **Unchanged:** both FUIDs, ParamIDs 100–102 and the `SBST` state.
+- **OBS:** module `patient-zero-obs` (sources renamed to `src/patient-zero-source.*`), source ID `patient_zero_audio_v1`, display name "Patient Zero", procedure `patient_zero_status`, property "Output vector". **Unchanged:** the `route` setting key.
+- **Kernel object names:** `Local\PatientZero.v1.*`, with test namespace `Local\PatientZeroTest.*`. **Unchanged:** SBIPC 1.0 layout and magic values.
+- **Receiver text:** status, diagnostics and log lines say "vector A". Example: `vector A: LIVE -> PRIME`.
+- **Build, tools and docs:** CMake project `PatientZero`; test driver and M0 probe names; trial scripts; README, CLAUDE.md, LICENSE (copyright Otitis Media), docs/03, 04, 05, 07 and 10 and the OBS README. No `verification/` fixture refers to the old name, so none changed.
+- **Regression:** a new `sb-vst3-host` contract check that ParamID 100 is titled "Output vector". `test_receiver_log` now expects the `vector ` prefix. `send_m3b-duplicate` expects "Vector in use". `test_win_ipc` checks the new object names.
+- **Removed from `out/` and `adapters/obs/build_x64`:** old-name build outputs, and the test-driver tree (rebuilt by the trial under its new name).
+
+#### Commands run (repo root) and outcomes
+
+| Command | Exit | Result |
+|---|---|---|
+| `cmake --build --preset core-win-x64`, `ctest --preset core-win-x64` | 0 | 20/20 |
+| `cmake --build --preset core-win-x64-asan`, `ctest --preset core-win-x64-asan -E clock_harness` | 0 | 18/18 |
+| `cmake --build --preset ipc-win-x64`, `ctest --test-dir out/ipc -C RelWithDebInfo -LE long` | 0 | 55/55 (483 s) |
+| `cmake --build out/send --config Release`, `ctest --test-dir out/send -C Release` | 0 | 11/11. Validator 47/0, reporting vendor Otitis Media and name Patient Zero. "Output vector" contract check passes |
+| `cmake --preset windows-x64-local`, `cmake --build --preset windows-x64-local` (adapters/obs) | 0 | `patient-zero-obs.dll` |
+| `pwsh tools/scripts/Invoke-ObsM3aTrial.ps1` | 0 | PASS on 33.0.3. Log shows `[patient-zero-obs] loaded (… source id patient_zero_audio_v1 …)` |
+| `pwsh tools/scripts/Invoke-ObsM3aTrial.ps1 -HostRoot out/hosts/obs-33.1.0-beta1` | 0 | PASS |
+| `pwsh tools/scripts/Invoke-M4Trial.ps1` (run 1) | 1 | FAIL: take 2's recording failed `audio_check.py` (bursts 9–12 arrived 14 ms early). The receiver logged one `timing_disc=1` at that moment: the worker woke more than 3 deadlines (≥ 30 ms) late, and docs/06 then discards the backlog and re-anchors. Take 1 passed; bit-exact monitor path and process max 224 µs in both takes |
+| same (run 2) | 1 | FAIL: one SDK-host `process` call took 1092 µs in take 2 (limit 1 ms). Both recordings passed; `timing_disc=0` |
+| same (run 3) | 0 | PASS: both takes, process max 768 µs, `timing_disc=0` |
+| `pwsh tools/scripts/Invoke-M4Trial.ps1 -HostRoot out/hosts/obs-33.1.0-beta1` | 0 | PASS: both takes, process max 267 µs |
+
+**Assessment of the two M4 failures.** Both are single scheduling stalls: about 30 ms in the OBS receiver thread, and 1.09 ms in the test host's own callback thread. During the runs, Cubase and OBS were closed and the CPU averaged about 10 % with background applications active. The rename changes only strings and names. The wait, catch-up and discontinuity code is the same as in the M6 trials, which passed. Not proven: whether the Session 10 receiver changes make the ≥ 30 ms stall more likely. One discontinuity in eight takes does not settle that. The checker and the thresholds are unchanged. **For the M7 soak:** count timing discontinuities per hour under ordinary desktop load. A 30 ms stall costs a 10–30 ms jump in the stream, and none in Cubase.
+
+Logs: `out/rename/`, `out/m3a/trial-*-20261219-2333*`, `out/m4/trial-*-20261219-23*` (not in Git).
+
+**For the user's manual setup.**
+- **Cubase:** the system VST3 folder still holds the old `streambridge-send.vst3`. Delete it, then copy `out\send\VST3\Release\patient-zero.vst3` in its place; never keep both, because they share class IDs. The scratch Cubase project keeps its output vector, because the FUIDs are unchanged.
+- **OBS:** the isolated OBS copy `out/m3a/host-obs-33.0.3` was refreshed by the trial and now holds Patient Zero, with a "Patient Zero A" source in `SBM3a`.
+- **Compatibility:** old and new builds cannot see each other.
+
+**Next.** M7 as before.
 
 ### Add an entry per implementation session
 

@@ -1,4 +1,4 @@
-# StreamBridge Send: VST3 audio effect (docs/04, docs/07 "VST3 entry point").
+# Patient Zero (Otitis Media): VST3 audio effect (docs/04, docs/07 "VST3 entry point").
 # Independent Steinberg CMake entry point. Builds the bundle, runs the SDK validator after each
 # build, and builds the SDK-based test host used by the M3b integration scenarios.
 #
@@ -20,9 +20,9 @@ set(SMTG_ENABLE_VST3_PLUGIN_EXAMPLES OFF CACHE BOOL "")
 set(SMTG_ENABLE_VST3_HOSTING_EXAMPLES ON CACHE BOOL "")  # validator
 set(SMTG_RUN_VST_VALIDATOR ON CACHE BOOL "")
 
-project(streambridge-send
+project(patient-zero
     VERSION 0.1.0.0
-    DESCRIPTION "StreamBridge Send"
+    DESCRIPTION "Patient Zero"
     LANGUAGES C CXX)
 
 add_subdirectory("${vst3sdk_SOURCE_DIR}" "${PROJECT_BINARY_DIR}/vst3sdk")
@@ -34,7 +34,7 @@ include("${SB_ROOT}/cmake/SbCompilerOptions.cmake")
 add_subdirectory("${SB_ROOT}/core" "${PROJECT_BINARY_DIR}/sb-core")
 add_subdirectory("${SB_ROOT}/platform/win" "${PROJECT_BINARY_DIR}/sb-win")
 
-smtg_add_vst3plugin(streambridge-send
+smtg_add_vst3plugin(patient-zero
     source/ids.hpp
     source/version.h
     source/factory.cpp
@@ -43,13 +43,13 @@ smtg_add_vst3plugin(streambridge-send
     source/controller.hpp
     source/controller.cpp
 )
-target_compile_features(streambridge-send PRIVATE cxx_std_20)
-target_link_libraries(streambridge-send PRIVATE sdk sb-core sb-win)
+target_compile_features(patient-zero PRIVATE cxx_std_20)
+target_link_libraries(patient-zero PRIVATE sdk sb-core sb-win)
 # /wd4458: shadowing warning inside the pinned SDK header pluginfactory_constexpr.h (not our code).
-target_compile_options(streambridge-send PRIVATE /W4 /WX /permissive- /utf-8 /wd4458)
-smtg_target_configure_version_file(streambridge-send)
+target_compile_options(patient-zero PRIVATE /W4 /WX /permissive- /utf-8 /wd4458)
+smtg_target_configure_version_file(patient-zero)
 if(SMTG_WIN)
-    target_sources(streambridge-send PRIVATE resource/info.rc)
+    target_sources(patient-zero PRIVATE resource/info.rc)
 endif()
 
 # SDK-based test host (test only, never shipped). Loads the bundle by path.
@@ -70,9 +70,9 @@ target_compile_options(sb-vst3-host PRIVATE /W3 /utf-8)
 add_subdirectory("${SB_ROOT}/tools/ipc" "${PROJECT_BINARY_DIR}/sb-tools")  # sb-consume, sb-inspect
 enable_testing()
 add_test(NAME vst3_validator
-    COMMAND $<TARGET_FILE:validator> "${PROJECT_BINARY_DIR}/VST3/$<CONFIG>/streambridge-send.vst3")
+    COMMAND $<TARGET_FILE:validator> "${PROJECT_BINARY_DIR}/VST3/$<CONFIG>/patient-zero.vst3")
 add_test(NAME vst3_validator_extensive
-    COMMAND $<TARGET_FILE:validator> -e "${PROJECT_BINARY_DIR}/VST3/$<CONFIG>/streambridge-send.vst3")
+    COMMAND $<TARGET_FILE:validator> -e "${PROJECT_BINARY_DIR}/VST3/$<CONFIG>/patient-zero.vst3")
 set_tests_properties(vst3_validator vst3_validator_extensive PROPERTIES LABELS "M3b;T09;validator" TIMEOUT 600)
 find_program(SB_PWSH pwsh)
 if(SB_PWSH)

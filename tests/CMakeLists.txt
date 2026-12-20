@@ -60,7 +60,7 @@ if(WIN32)
 endif()
 
 # Two-process SBIPC scenarios (docs/09 T05-T07). Opt-in: -DSB_ENABLE_INTEGRATION_TESTS=ON or
-# the ipc-win-x64 preset. Each run uses its own Local\StreamBridgeTest.<tag> namespace and stops
+# the ipc-win-x64 preset. Each run uses its own Local\PatientZeroTest.<tag> namespace and stops
 # every process it starts. RUN_SERIAL keeps timing-sensitive cases off a loaded machine.
 if(SB_ENABLE_INTEGRATION_TESTS AND WIN32)
     find_program(SB_PWSH pwsh REQUIRED)

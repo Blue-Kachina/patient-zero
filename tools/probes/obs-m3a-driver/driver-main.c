@@ -1,9 +1,9 @@
 /*
-StreamBridge M3a host driver (TEST ONLY - staged only into an isolated portable OBS)
+Patient Zero M3a host driver (TEST ONLY - staged only into an isolated portable OBS)
 SPDX-License-Identifier: GPL-2.0-or-later
 
 Automates docs/09 T08 and the libobs lifecycle part of T12 without the GUI:
-  1. waits for the scene-collection source "StreamBridge A" (streambridge_audio_v1, route A)
+  1. waits for the scene-collection source "Patient Zero A" (patient_zero_audio_v1, output vector A)
   2. idle: mix track 1 must be exact silence with no publisher (global audio devices disabled)
   3. stereo-id publisher (since M5 the product converts with libsamplerate, so content is measured,
      not compared bit-for-bit; docs/06): at 44.1, 48 and 96 kHz senders the source capture must
@@ -41,7 +41,7 @@ M4 mode (SB_DRV_MODE=m4, docs/09 T11 recording drill, one take per OBS launch):
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
 
-#define SRC_NAME "StreamBridge A"
+#define SRC_NAME "Patient Zero A"
 
 static pthread_t g_thread;
 static bool g_thread_started = false;
@@ -84,7 +84,7 @@ static bool get_status(obs_source_t *src, struct status *st)
 	memset(st, 0, sizeof(*st));
 	calldata_t cd = {0};
 	proc_handler_t *ph = obs_source_get_proc_handler(src);
-	if (!proc_handler_call(ph, "streambridge_status", &cd)) {
+	if (!proc_handler_call(ph, "patient_zero_status", &cd)) {
 		calldata_free(&cd);
 		return false;
 	}
@@ -281,7 +281,7 @@ static obs_source_t *find_scene_source(void)
 	for (int t = 0; t < 600; t++) { /* up to 60 s for the frontend to load the collection */
 		obs_source_t *s = obs_get_source_by_name(SRC_NAME);
 		if (s) {
-			if (strcmp(obs_source_get_id(s), "streambridge_audio_v1") == 0)
+			if (strcmp(obs_source_get_id(s), "patient_zero_audio_v1") == 0)
 				return s;
 			obs_source_release(s);
 		}
@@ -466,7 +466,7 @@ static void one_cycle(int i, obs_scene_t *empty, struct cycle_stats *cs)
 	snprintf(name, sizeof(name), "SB cycle %d", i);
 	obs_data_t *set = obs_data_create();
 	obs_data_set_int(set, "route", 1);
-	obs_source_t *src = obs_source_create_private("streambridge_audio_v1", name, set);
+	obs_source_t *src = obs_source_create_private("patient_zero_audio_v1", name, set);
 	obs_data_release(set);
 	if (!src)
 		return;

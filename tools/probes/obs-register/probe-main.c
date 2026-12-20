@@ -1,6 +1,6 @@
 /*
 SPDX-License-Identifier: GPL-2.0-or-later
-StreamBridge M0 probe: registers a throwaway native audio input in an isolated portable OBS,
+Patient Zero M0 probe: registers a throwaway native audio input in an isolated portable OBS,
 then checks from obs_module_post_load that libobs lists it and can instantiate it.
 This is NOT the product source: its ID is deliberately distinct and it is never shipped.
 Built by tools/scripts/Invoke-M0Probes.ps1 from a clean copy of the pinned obs-plugintemplate.
@@ -13,12 +13,12 @@ Built by tools/scripts/Invoke-M0Probes.ps1 from a clean copy of the pinned obs-p
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
 
-#define SBPROBE_ID "streambridge_m0_probe_input"
+#define SBPROBE_ID "patient_zero_m0_probe_input"
 
 static const char *probe_get_name(void *type_data)
 {
 	(void)type_data;
-	return "StreamBridge M0 probe (not a product source)";
+	return "Patient Zero M0 probe (not a product source)";
 }
 
 static void *probe_create(obs_data_t *settings, obs_source_t *source)

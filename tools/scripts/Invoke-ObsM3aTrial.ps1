@@ -3,12 +3,12 @@
   M3a host trial (docs/09 T08 + OBS lifecycle part of T12) in an ISOLATED portable OBS.
 
 .DESCRIPTION
-  1. Builds adapters/obs (streambridge-obs.dll) and the test-only driver
+  1. Builds adapters/obs (patient-zero-obs.dll) and the test-only driver
      tools/probes/obs-m3a-driver from a clean copy of the pinned template (out/m3a/obs-driver).
   2. Copies the already-extracted portable host (-HostRoot, default out/hosts/obs-33.0.3) to
      out/m3a/host-<name>, without its logs, and writes a scene collection "SBM3a" whose program
-     scene holds one "StreamBridge A" source (route A). Global audio devices are absent from the
-     collection, so they are disabled: mix track 1 carries only StreamBridge.
+     scene holds one "Patient Zero A" source (route A). Global audio devices are absent from the
+     collection, so they are disabled: mix track 1 carries only Patient Zero.
   3. Launches obs64.exe --portable --multi from that copy with SB_DRV_OUT set, and answers the
      driver's "SBDRV want=..." log lines by starting sb-publish (counter / bursts / counter).
   4. Closes OBS gracefully, checks RESULT=PASS, module unload lines, and runs
@@ -51,7 +51,7 @@ if (-not (Test-Path $drv)) {
     if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
     Copy-Item (Join-Path $repo 'out\m0\obs-probe\CMakeUserPresets.json') $drv -Force
     $bs = Get-Content (Join-Path $drv 'buildspec.json') -Raw | ConvertFrom-Json
-    $bs.name = 'streambridge-m3a-driver'; $bs.displayName = 'StreamBridge M3a driver (test only)'
+    $bs.name = 'patient-zero-m3a-driver'; $bs.displayName = 'Patient Zero M3a driver (test only)'
     $bs | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $drv 'buildspec.json') -Encoding utf8NoBOM
     Add-Content (Join-Path $drv 'CMakeLists.txt') "`ntarget_link_libraries(`${CMAKE_PROJECT_NAME} PRIVATE psapi)`n"
 }
@@ -71,8 +71,8 @@ $root = Join-Path $repo "out\m3a\host-$hostName"
 robocopy $HostRoot $root /MIR /NFL /NDL /NJH /NJS /XD (Join-Path $HostRoot 'config\obs-studio\logs') (Join-Path $HostRoot 'config\obs-studio\crashes') (Join-Path $HostRoot 'config\obs-studio\profiler_data') | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "host copy failed ($LASTEXITCODE)" }
 foreach ($m in @(
-        @{ Dll = 'adapters\obs\build_x64\RelWithDebInfo\streambridge-obs.dll'; Name = 'streambridge-obs'; Locale = 'adapters\obs\data\locale\en-US.ini' },
-        @{ Dll = 'out\m3a\obs-driver\build_x64\RelWithDebInfo\streambridge-m3a-driver.dll'; Name = 'streambridge-m3a-driver'; Locale = 'out\m3a\obs-driver\data\locale\en-US.ini' })) {
+        @{ Dll = 'adapters\obs\build_x64\RelWithDebInfo\patient-zero-obs.dll'; Name = 'patient-zero-obs'; Locale = 'adapters\obs\data\locale\en-US.ini' },
+        @{ Dll = 'out\m3a\obs-driver\build_x64\RelWithDebInfo\patient-zero-m3a-driver.dll'; Name = 'patient-zero-m3a-driver'; Locale = 'out\m3a\obs-driver\data\locale\en-US.ini' })) {
     New-Item -ItemType Directory -Force (Join-Path $root 'obs-plugins\64bit'), (Join-Path $root "data\obs-plugins\$($m.Name)\locale") | Out-Null
     Copy-Item (Join-Path $repo $m.Dll) (Join-Path $root 'obs-plugins\64bit\') -Force
     Copy-Item (Join-Path $repo $m.Locale) (Join-Path $root "data\obs-plugins\$($m.Name)\locale\") -Force
@@ -84,9 +84,9 @@ $collection = [ordered]@{
     sources = @(
         [ordered]@{ name = 'Scene'; uuid = $sceneUuid; id = 'scene'; versioned_id = 'scene'
             settings = [ordered]@{ id_counter = 1; custom_size = $false
-                items = @([ordered]@{ name = 'StreamBridge A'; source_uuid = $srcUuid; visible = $true; locked = $false; id = 1 }) }
+                items = @([ordered]@{ name = 'Patient Zero A'; source_uuid = $srcUuid; visible = $true; locked = $false; id = 1 }) }
             mixers = 0; enabled = $true; muted = $false },
-        [ordered]@{ name = 'StreamBridge A'; uuid = $srcUuid; id = 'streambridge_audio_v1'; versioned_id = 'streambridge_audio_v1'
+        [ordered]@{ name = 'Patient Zero A'; uuid = $srcUuid; id = 'patient_zero_audio_v1'; versioned_id = 'patient_zero_audio_v1'
             settings = [ordered]@{ route = 1 }; mixers = 255; volume = 1.0; balance = 0.5; enabled = $true; muted = $false
             monitoring_type = 0 })
     groups = @(); scene_order = @([ordered]@{ name = 'Scene' })
@@ -157,13 +157,13 @@ try {
 if (-not $log) { throw 'no OBS log found' }
 Copy-Item $log.FullName (Join-Path $outDir 'obs-log.txt')
 $text = Get-Content $log.FullName
-$text | Select-String 'SBDRV|\[streambridge-obs\]' | ForEach-Object { $_.Line } | Set-Content (Join-Path $outDir 'driver-lines.txt')
+$text | Select-String 'SBDRV|\[patient-zero-obs\]' | ForEach-Object { $_.Line } | Set-Content (Join-Path $outDir 'driver-lines.txt')
 $text | Select-String 'SBDRV (ok|FAIL|stats|worst|found|RESULT|failures)' | ForEach-Object { Write-Host $_.Line }
 
 $fail = [System.Collections.Generic.List[string]]::new()
 if (-not ($text -match 'SBDRV RESULT=PASS')) { $fail.Add('driver RESULT not PASS') }
 if (-not ($text -match 'SBDRV driver unloaded')) { $fail.Add('driver did not unload') }
-if (-not ($text -match '\[streambridge-obs\] unloaded')) { $fail.Add('streambridge-obs did not unload') }
+if (-not ($text -match '\[patient-zero-obs\] unloaded')) { $fail.Add('patient-zero-obs did not unload') }
 if (-not $closeRequested) { $fail.Add('driver never asked to close (timeout?)') }
 if ($forced) { $fail.Add('OBS forced stop') }
 $joins = @($text | Select-String 'worker joined in (\d+) us' | ForEach-Object { [long]$_.Matches[0].Groups[1].Value })

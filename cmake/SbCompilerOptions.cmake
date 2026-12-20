@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Compiler settings applied to StreamBridge-owned targets only (never global cache changes).
+# Compiler settings applied to Patient Zero-owned targets only (never global cache changes).
 
 function(sb_target_defaults target)
     target_compile_features(${target} PUBLIC cxx_std_20)

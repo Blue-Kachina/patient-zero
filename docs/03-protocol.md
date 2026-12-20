@@ -9,9 +9,9 @@ This chapter is normative for both binaries. The private queue can use ordinary 
 Use the token's logon SID from the group marked `SE_GROUP_LOGON_ID`. Convert it to canonical SID text. Derive the following fixed names using the decimal bus number 1–8 without padding. Route A is 1, H is 8 and zero never opens IPC.
 
 ```text
-Local\StreamBridge.v1.<logonSID>.<bus>.Writer
-Local\StreamBridge.v1.<logonSID>.<bus>.Reader
-Local\StreamBridge.v1.<logonSID>.<bus>.Audio
+Local\PatientZero.v1.<logonSID>.<bus>.Writer
+Local\PatientZero.v1.<logonSID>.<bus>.Reader
+Local\PatientZero.v1.<logonSID>.<bus>.Audio
 ```
 
 Use explicit protected DACLs granting only the logon SID the needed object rights. A simple initial policy allows that SID full access to these three dedicated objects only. For example, build a protected DACL from `D:P(A;;GA;;;<logonSID>)` with the validated token SID substituted. Use non-inheritable handles, regular cached memory, no executable rights on views, no Global prefix. Fail closed on SID/ACL initialization error. Test under matching non-elevated accounts. Handle access denial separately from absence. This provides logon isolation. Processes with the same logon can spoof a route or interfere with memory. Treat metadata as untrusted even after validation. Exclude hostile same-account confidentiality and authentication from product claims.

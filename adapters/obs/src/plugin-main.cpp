@@ -1,5 +1,5 @@
 /*
-StreamBridge Audio for OBS
+Patient Zero for OBS (Otitis Media)
 SPDX-License-Identifier: GPL-2.0-or-later
 
 This program is free software; you can redistribute it and/or modify it under the terms of the
@@ -14,7 +14,7 @@ Public License along with this program. If not, see <https://www.gnu.org/license
 #include <obs-module.h>
 #include <plugin-support.h>
 
-#include "streambridge-source.hpp"
+#include "patient-zero-source.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
