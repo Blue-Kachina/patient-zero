@@ -973,6 +973,14 @@ The owner tested the installed `408a9b1` release live and reported it works ("It
 
 **Next.** Unchanged from Session 21.
 
+### Session 22 · 20 December 2026 · R7 OBS panel planned and accepted; canvas updated
+
+**Changes.** New [13 · OBS panel](../docs/13-obs-panel.md): OBS cannot restyle a source's Properties dialog, so the Specimen UI becomes a Qt dock in a third optional DLL `patient-zero-panel`; `patient-zero-obs` is unchanged. R7 added to the decision log and accepted by the owner the same day; M9 added to 08; README row. Design canvas (step 0): the "OBS · panel dock (R7)" board gains the transport-follow strip (switch, Cubase transport, OBS recording readout, with a `follow` state prop); the native-properties board gains the follow checkbox and the "Transport:" status line; new board "OBS transport follow states" (9 states).
+
+**Commands run.** None beyond `git diff --check` (docs only). No build or test was needed.
+
+**Next.** M9 step 1: `sb::PanelModel` in `core/` with `test_panel_model` covering the 12 receiver states and the 9 follow states.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome
