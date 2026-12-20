@@ -49,3 +49,38 @@ target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE sb-src sb-win sb-core)
 target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE /W4 /WX)
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
+
+# M8 (docs/12, R6): optional companion module, a separate DLL installed only by users who want
+# OBS recording to follow the Cubase transport. It alone links obs-frontend-api; the audio module
+# above keeps ENABLE_FRONTEND_API and ENABLE_QT off (docs/05 "Module contract").
+option(SB_BUILD_FOLLOW "Build the patient-zero-follow companion module" ON)
+if(SB_BUILD_FOLLOW)
+  find_package(obs-frontend-api REQUIRED)
+  add_library(patient-zero-follow MODULE src/patient-zero-follow.cpp)
+  target_include_directories(patient-zero-follow PRIVATE src)
+  target_link_libraries(patient-zero-follow PRIVATE OBS::libobs OBS::obs-frontend-api sb-core)
+  target_compile_options(patient-zero-follow PRIVATE /W4 /WX)
+  set_target_properties(patient-zero-follow PROPERTIES PREFIX "" OUTPUT_NAME patient-zero-follow)
+  install(
+    TARGETS patient-zero-follow
+    RUNTIME DESTINATION "patient-zero-follow/bin/64bit"
+    LIBRARY DESTINATION "patient-zero-follow/bin/64bit"
+  )
+  install(
+    FILES "$<TARGET_PDB_FILE:patient-zero-follow>"
+    CONFIGURATIONS RelWithDebInfo Debug Release
+    DESTINATION "patient-zero-follow/bin/64bit"
+    OPTIONAL
+  )
+  add_custom_command(
+    TARGET patient-zero-follow
+    POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/rundir/$<CONFIG>"
+    COMMAND
+      "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:patient-zero-follow>"
+      "$<$<CONFIG:Debug,RelWithDebInfo,Release>:$<TARGET_PDB_FILE:patient-zero-follow>>"
+      "${CMAKE_CURRENT_BINARY_DIR}/rundir/$<CONFIG>"
+    COMMENT "Copy patient-zero-follow to rundir"
+    VERBATIM
+  )
+endif()

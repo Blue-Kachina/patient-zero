@@ -20,7 +20,8 @@ HeaderStatus decode_header(ConstBytes map, std::uint32_t expected_route, std::ui
                            HeaderMetadata& out) noexcept {
     if (map.size() != kMapBytes) return HeaderStatus::extent;
     if (!std::equal(kMagic.begin(), kMagic.end(), map.begin())) return HeaderStatus::format;
-    if (rd<std::uint16_t>(map, off::major) != kMajor || rd<std::uint16_t>(map, off::minor) != kMinor ||
+    const std::uint16_t minor = rd<std::uint16_t>(map, off::minor);
+    if (rd<std::uint16_t>(map, off::major) != kMajor || minor > kMinor ||  // accepts kMinMinor (0) .. kMinor
         rd<std::uint32_t>(map, off::header_bytes) != kHeaderBytes ||
         rd<std::uint32_t>(map, off::stride) != kRecordStride ||
         rd<std::uint32_t>(map, off::capacity) != kCapacity ||
@@ -29,6 +30,7 @@ HeaderStatus decode_header(ConstBytes map, std::uint32_t expected_route, std::ui
         return HeaderStatus::format;
     }
     HeaderMetadata md;
+    md.minor = minor;
     md.rate_hz = rd<std::uint32_t>(map, off::rate_hz);
     md.route = rd<std::uint32_t>(map, off::route);
     md.pid = rd<std::uint32_t>(map, off::pid);
@@ -45,12 +47,12 @@ HeaderStatus decode_header(ConstBytes map, std::uint32_t expected_route, std::ui
 bool encode_header(MutBytes map, const HeaderMetadata& md) noexcept {
     if (map.size() != kMapBytes) return false;
     if (!supported_rate(md.rate_hz) || !route_valid_for_ipc(md.route) || md.pid == 0 ||
-        all_zero(md.generation) || md.qpc_freq == 0) {
+        all_zero(md.generation) || md.qpc_freq == 0 || md.minor > kMinor) {
         return false;
     }
     std::copy(kMagic.begin(), kMagic.end(), map.begin());
     bool ok = write_le<std::uint16_t>(map, off::major, kMajor) &&
-              write_le<std::uint16_t>(map, off::minor, kMinor) &&
+              write_le<std::uint16_t>(map, off::minor, md.minor) &&
               write_le<std::uint32_t>(map, off::header_bytes, static_cast<std::uint32_t>(kHeaderBytes)) &&
               write_le<std::uint32_t>(map, off::stride, static_cast<std::uint32_t>(kRecordStride)) &&
               write_le<std::uint32_t>(map, off::capacity, static_cast<std::uint32_t>(kCapacity)) &&
@@ -116,6 +118,21 @@ bool encode_record(MutBytes r, const RecordHeader& h, std::span<const float> int
     std::fill(r.begin() + static_cast<std::ptrdiff_t>(roff::payload + interleaved.size() * 4u), r.end(),
               std::byte{0});
     return ok;
+}
+
+const char* to_string(TransportWord t) noexcept {
+    switch (t) {
+        case TransportWord::unknown: return "unknown";
+        case TransportWord::stopped: return "stopped";
+        case TransportWord::playing: return "playing";
+        case TransportWord::malformed: return "malformed";
+    }
+    return "?";
+}
+
+TransportWord snapshot_transport(ConstBytes map) noexcept {
+    if (map.size() < kHeaderBytes || rd<std::uint16_t>(map, off::minor) < 1) return TransportWord::unknown;
+    return classify_transport_word(rd<std::uint64_t>(map, off::transport));
 }
 
 const char* to_string(SnapshotResult r) noexcept {

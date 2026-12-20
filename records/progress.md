@@ -889,6 +889,44 @@ None beyond reading the repository. Nothing was built or tested.
 
 **Next.** The owner opens Cubase (rescan) and OBS and confirms LIVE. `Restore.cmd` in the staged folder returns to the previous pair.
 
+### Session 20 · 20 December 2026 · M8 transport follow built (R6), host trials pending
+
+**Base.** `1c09c9d` on `m7-qualification`. The owner reported M7 complete and asked for M8. Target: Windows x64, VS 2022, libobs 31.1.1 headers, VST3 SDK as pinned.
+
+**Intended outcome.** Build [12 · Transport follow](../docs/12-transport-follow.md) in its stated order, with regression tests at each step, up to and including the companion DLL.
+
+**Changes.**
+- Core: `sb/transport_follow.hpp/.cpp`. `TransportReader` turns header words 88/96 into {unknown, stopped, playing} plus count and age. It covers 250 ms staleness, malformed bits, count regression and the 20 ms future skew. `TransportFollow` is the state machine. Protocol 1.1 (`protocol.hpp/.cpp`): `kMinor` 1, readers accept 0..1, `HeaderMetadata::minor` (last field), transport offsets and helpers, `snapshot_transport`. Sender (`sender.hpp`): `TransportIn` and the `SenderShared::transport_state/transport_qpc` atomics. Only realtime calls with a route selected write them, and they share the call's single QPC sample with capture.
+- Win32: `WriterEndpoint::set_transport`. The sender worker copies the atomics each wake, rebasing the count per generation. `ReceiverEngine` publishes the transport snapshot per tick (`RxSnapshot::transport*`, `transport_text`, "Transport:" in the details).
+- VST3: `processContextRequirements.needTransportState()`, plus `kPlaying` from `ProcessData::processContext` (null means unknown).
+- OBS source: `follow_transport` setting (default false), `patient_zero_transport` proc, and a transport line in the status. The checkbox is greyed out with a hint unless the global proc `patient_zero_follow_present` answers. The module still imports only `obs.dll` and the system/VC runtimes (dumpbin).
+- New `patient-zero-follow.dll` (adapters/obs, separate target, `SB_BUILD_FOLLOW`). It is the only binary that imports `obs-frontend-api.dll`. It uses weak source refs, a tick callback, frontend events, and UI-queued start/stop. With two active followers it does nothing (fail closed).
+- Tools: `--transport "play@2s,stop@6s,none@7s"` in `sb-publish` and `sb-vst3-host`. `sb-receive` prints transport lines with the observation QPC. The host gained the contract check "IProcessContextRequirements -> kNeedTransportState".
+- Tests:
+  - New `test_transport_follow` (21 cases).
+  - Sender transport cases in `test_sender` and `test_sender_worker` (per-generation count).
+  - Transport toggles in `test_hotpath_alloc`.
+  - IPC scenario `m8-transport`.
+- Fixtures: 7 cases **appended** at 1.1 to `cases.json` as `patches` (playing, stopped, unknown, two malformed, 1.0 with words ignored, minor 2 → format). `wrap.bin` and cases 0–11 are byte-identical. The test now asserts the case-0 hash. `protocol_vectors.py` gained `transport()`.
+- Expectations changed under R6 (not silently): `test_protocol_fuzz` now treats minor 1 as accepted and minor 2 as format, in both the oracle and the targeted list. `cpp_encoding_matches_frozen_wrap_bin` encodes with `minor = 0` explicitly.
+- Docs: 03 (1.1 header rows, compatibility), 04, 05, 08 (M8 status), 10 (operator section, real-time export warning), 12 (implemented, not qualified; as-built rules for unconfirmed requests, scene switch, short tap), README.
+
+**Commands run.**
+
+| Command | Exit | Result |
+|---|---|---|
+| `python verification/protocol_vectors.py --write`, then without `--write` | 0 | 19 cases (12 at 1.0, 7 at 1.1) |
+| `cmake --preset core-win-x64`, `cmake --build out/core --config RelWithDebInfo`, `ctest --test-dir out/core -C RelWithDebInfo` | 0 | 21/21. Hot-path audit with transport toggling: 0 allocations |
+| `cmake --build out/send --config Release`, `ctest --test-dir out/send -C Release` | 0 | 12/12 including validator (first build failed: C4584, `AudioEffect` already implements `IProcessContextRequirements`; fixed by using its field) |
+| `sb-vst3-host --plugin out/send/VST3/Release/patient-zero.vst3 --route H --seconds 7 --transport "play@1s,stop@3s,play@4s,stop@4.5s,none@5.5s"` with `sb-receive --route H --src` (route H checked absent first) | 0 | Every edge observed in order. Audio LIVE throughout. `checks_failed` 0 |
+| `cmake --preset windows-x64-local`, `cmake --build --preset windows-x64-local` (adapters/obs) | 0 | `patient-zero-obs.dll` and `patient-zero-follow.dll` at /W4 /WX |
+| Pre-M8 `out/ipc` `sb-receive` against the new `sb-publish` (test namespace) | 0 | **VERSION**, as designed. New reader against the old writer: LIVE, transport unknown |
+| `cmake --preset ipc-win-x64`, build, `ctest --test-dir out/ipc -C RelWithDebInfo -LE long` | 0 | 57/57 incl. `ipc_m8-transport`: edges observed 5–35 ms after the publisher edge (bound 100 ms), one audio span, 0 malformed |
+
+**Not run.** ASan tree; `t05-realtime` soak; the isolated OBS trial (companion + source + `sb-publish --transport`: recording count and durations, OBS start latency, manual recording untouched, two followers, unload ordering of queued UI tasks — 12 open question 4); the owner's Cubase trial (play/stop, record, cycle, locate, pre-roll, real-time/offline export, silence suspend, project close). The release stage and `Setup-PatientZero.ps1` do not yet package the companion.
+
+**Next.** Isolated OBS trial with the companion in the portable host (extend `Invoke-ObsM3aTrial.ps1` or a new `Invoke-M8Trial.ps1`), then stage the companion in the release scripts, then the owner's Cubase trial.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome

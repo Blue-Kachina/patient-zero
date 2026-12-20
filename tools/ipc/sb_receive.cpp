@@ -8,6 +8,8 @@
 // M5: --src runs the product converter (libsamplerate) with drift correction. Content is then
 // measured, not compared bit-for-bit: the stereo-id tones (L 997 Hz, R 1499 Hz, -20 dBFS) are
 // analysed per second of output ("tone" events) and the converter/controller state is reported.
+// M8: every change of the derived transport (docs/12) prints a "transport" line with the local QPC
+// at observation; compare with sb-publish's "transport" line for edge-to-observation latency.
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -240,6 +242,8 @@ int main(int argc, char** argv) {
     JsonLine("starting").u("pid", ::GetCurrentProcessId()).u("route", route).u("host_rate", host_rate).emit();
 
     win::RxStatus last = win::RxStatus::inactive;
+    std::uint8_t last_transport = 0;
+    std::uint64_t last_transport_count = 0, transport_changes = 0;
     std::vector<std::pair<double, double>> live_ppm;  // (s since start, correction) while LIVE
     live_ppm.reserve(static_cast<std::size_t>(seconds * 200.0) + 16);
     bool did_deact = false, did_react = false, did_change = false, did_stall = false;
@@ -271,6 +275,14 @@ int main(int argc, char** argv) {
             emit_snapshot("status", snap, ms);
             last = snap.status;
         }
+        if (snap.transport != last_transport || snap.transport_count != last_transport_count) {
+            JsonLine("transport").u("t_ms", ms).str("state", win::transport_text(snap))
+                .u("count", snap.transport_count).u("age_ms", snap.transport_age_ms)
+                .u("qpc", win::qpc_now()).u("malformed", snap.transport_malformed).emit();
+            last_transport = snap.transport;
+            last_transport_count = snap.transport_count;
+            ++transport_changes;
+        }
         waiter.wait_ns(5'000'000);
     }
     const win::RxSnapshot fin = engine.snapshot();
@@ -280,6 +292,7 @@ int main(int argc, char** argv) {
     const win::RxSnapshot s2 = engine.snapshot();
 
     JsonLine("summary").u("route", route).str("final_status", win::to_code(fin.status))
+        .u("transport_changes", transport_changes).u("transport_malformed", fin.transport_malformed)
         .u("blocks", sink.blocks).u("bad_size", sink.bad_size).u("nonmonotonic", sink.nonmonotonic)
         .u("grid_jumps", sink.grid_jumps).u("audio_frames", sink.audio_frames).u("silent_frames", sink.silent_frames)
         .u("mismatches", sink.mismatches).u("lr_swaps", sink.lr_swaps).u("dropouts", sink.dropouts)

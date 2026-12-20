@@ -81,6 +81,8 @@ Only after M7, unless the owner overrides. [R6](01-product.md#decision-log--revi
 
 **Exit** Every test in [12 · Tests](12-transport-follow.md#tests) is green, or left pending with the blocker named. OBS start latency is measured and documented. The sender null test and latency query are unchanged. A 1.0 reader shows VERSION against a 1.1 sender.
 
+**Status (Session 20).** Built through the companion; core, protocol, sender, VST3 contract and IPC levels green, and a 1.0 reader shows VERSION against a 1.1 writer. Open: the isolated OBS trial (companion + source + `sb-publish --transport`, start latency, manual recording, two followers, unload ordering) and the owner's Cubase trial.
+
 ## Suggested subsequent session prompt
 
 > Read CLAUDE.md and the latest progress record. Implement the next unblocked milestone in docs/08-delivery.md. Run its tests and preserve the results. Treat the reference scripts as independent oracles. Stop at the milestone boundary with a brief list of what worked, what remains unverified and how to reproduce it.

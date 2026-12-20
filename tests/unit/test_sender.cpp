@@ -47,6 +47,7 @@ struct Rig {
     T* in[2]{};
     T* out[2]{};
     std::uint64_t n_gen = 0;
+    TransportIn tr{};  // host transport passed with every block
 
     explicit Rig(double rate = 48000.0) {
         cb.setup(rate);
@@ -70,7 +71,7 @@ struct Rig {
         io.frames = frames;
         io.in = BusView<const T>{in, 2, silence, true};
         io.out = BusView<T>{out, 2, 0, true};
-        return cb.process(io, p, m);
+        return cb.process(io, p, m, tr);
     }
     bool output_identical(std::int32_t frames) const {
         return std::memcmp(il.data(), ol.data(), sizeof(T) * static_cast<std::size_t>(frames)) == 0 &&
@@ -427,4 +428,61 @@ SB_TEST(full_queue_drops_whole_callback_and_keeps_output) {
     SB_CHECK_EQ(published, 256);
     SB_CHECK_EQ(full, 44);
     SB_CHECK_EQ(r.cb.capture().frames_dropped_full(), 44u * 512u);
+}
+
+// ---- M8 transport (docs/12 "Sender") ----------------------------------------------------------
+
+SB_TEST(transport_words_follow_realtime_calls_with_a_route) {
+    Rig<float> r;
+    r.tr = {true, true};
+    (void)r.run(64);  // route Off: nothing is sampled or stored
+    SB_CHECK_EQ(r.shared.transport_state.load(), 0ull);
+    SB_CHECK_EQ(r.shared.transport_qpc.load(), 0ull);
+
+    r.shared.restore(1, false);
+    r.tr = {true, false};
+    (void)r.run(64);
+    SB_CHECK_EQ(r.shared.transport_state.load(), wire::make_transport_word(true, false, 1));
+    const std::uint64_t q1 = r.shared.transport_qpc.load();
+    SB_CHECK(q1 != 0);
+
+    r.tr = {true, true};
+    (void)r.run(64);
+    SB_CHECK_EQ(r.shared.transport_state.load(), wire::make_transport_word(true, true, 2));
+    (void)r.run(64);  // unchanged state: count unchanged, QPC refreshed
+    SB_CHECK_EQ(r.shared.transport_state.load(), wire::make_transport_word(true, true, 2));
+    SB_CHECK(r.shared.transport_qpc.load() > q1);
+
+    // Prefetch and offline never touch the words (offline export must not look like playback).
+    const std::uint64_t q2 = r.shared.transport_qpc.load();
+    r.tr = {true, false};
+    (void)r.run(64, {}, HostMode::prefetch);
+    (void)r.run(64, {}, HostMode::offline);
+    SB_CHECK_EQ(r.shared.transport_state.load(), wire::make_transport_word(true, true, 2));
+    SB_CHECK_EQ(r.shared.transport_qpc.load(), q2);
+
+    // Null process context: unknown, one more transition. Zero-frame calls refresh too.
+    r.tr = {false, true};
+    (void)r.run(0);
+    SB_CHECK_EQ(r.shared.transport_state.load(), wire::make_transport_word(false, false, 3));
+    SB_CHECK(r.shared.transport_qpc.load() > q2);
+}
+
+SB_TEST(transport_does_not_change_samples_capture_or_clock_samples) {
+    Rig<double> r;
+    r.shared.restore(1, false);
+    (void)r.run(0);  // adopt route
+    const std::uint64_t before = g_now;
+    r.tr = {true, true};
+    const BlockOutcome o = r.run(256);
+    SB_CHECK(o.attempted_capture);
+    SB_CHECK(o.capture == CaptureResult::published);
+    SB_CHECK(r.output_identical(256));
+    SB_CHECK_EQ(g_now - before, 1ull);  // one QPC sample shared by transport and capture
+    const auto recs = r.drain();
+    SB_REQUIRE(recs.size() == 1);
+    SB_CHECK_EQ(recs[0].qpc, r.shared.transport_qpc.load());
+    // Bypass and stopped transport: publication is unaffected by kPlaying either way.
+    r.tr = {true, false};
+    SB_CHECK(r.run(256).attempted_capture);
 }

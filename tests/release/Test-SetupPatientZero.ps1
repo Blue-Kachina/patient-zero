@@ -34,11 +34,12 @@ function Hash([string]$p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Has
 # ---- packages -------------------------------------------------------------------------------
 function New-SyntheticPackage([string]$Dir, [string]$Tag) {
     New-Item -ItemType Directory -Force "$Dir\vst3\patient-zero.vst3\Contents\x86_64-win", "$Dir\vst3\patient-zero.vst3\Contents\Resources",
-    "$Dir\obs\patient-zero-obs\bin\64bit", "$Dir\obs\patient-zero-obs\data\locale" | Out-Null
+    "$Dir\obs\patient-zero-obs\bin\64bit", "$Dir\obs\patient-zero-obs\data\locale", "$Dir\obs\patient-zero-follow\bin\64bit" | Out-Null
     Set-Content "$Dir\vst3\patient-zero.vst3\Contents\x86_64-win\patient-zero.vst3" "vst3 binary $Tag"
     Set-Content "$Dir\vst3\patient-zero.vst3\Contents\Resources\moduleinfo.json" '{ "CID": "B1D65FF0074444FAA72CEF6EF031DF59" }'
     Set-Content "$Dir\obs\patient-zero-obs\bin\64bit\patient-zero-obs.dll" "obs binary $Tag"
     Set-Content "$Dir\obs\patient-zero-obs\data\locale\en-US.ini" "PatientZero=`"Patient Zero $Tag`""
+    Set-Content "$Dir\obs\patient-zero-follow\bin\64bit\patient-zero-follow.dll" "follow binary $Tag"
     "{ `"version`": `"$Tag`", `"commit`": `"$('0' * 40)`" }" | Set-Content "$Dir\BUILD-RECORD.json"
     Copy-Item $setup $Dir
     Get-ChildItem $Dir -Recurse -File | Where-Object Name -ne 'SHA256SUMS.txt' | ForEach-Object {
@@ -221,6 +222,28 @@ Check 'locale in data\obs-plugins' (Test-Path "$port\data\obs-plugins\patient-ze
 Check 'ProgramData folder untouched' (-not (Test-Path "$obsDir\patient-zero-obs"))
 $r = Run $pkgB @('-SkipVst3', '-PortableObs', $port, '-Action', 'Uninstall') -ObsScan "$port\obs-plugins\64bit;$port\data\obs-plugins"
 Check 'portable uninstall' ($r.Code -eq 0 -and -not (Test-Path "$port\obs-plugins\64bit\patient-zero-obs.dll") -and -not (Test-Path "$port\data\obs-plugins\patient-zero-obs"))
+
+Write-Host '14. -Follow installs the companion; a plain install leaves it alone; uninstall removes it'
+$folBin = "$obsDir\patient-zero-follow\bin\64bit\patient-zero-follow.dll"
+$r = Run $pkgB @()
+Check 'plain install: exit 0, no companion' ($r.Code -eq 0 -and -not (Test-Path $folBin))
+$r = Run $pkgB @('-Follow')
+Check 'exit 0' ($r.Code -eq 0)
+Check 'companion installed and matches' ((Test-Path $folBin) -and (Hash $folBin) -eq (Hash "$pkgB\obs\patient-zero-follow\bin\64bit\patient-zero-follow.dll"))
+Check 'manifest lists the companion' ((Get-Content "$state\installed.json" -Raw) -match 'patient-zero-follow')
+$r = Run $pkgB @()
+Check 'plain reinstall keeps the companion, no other-copy prompt' ($r.Code -eq 0 -and (Test-Path $folBin))
+$r = Run $pkgB @('-Follow', '-SkipObs')
+Check '-Follow with -SkipObs refused' ($r.Code -eq 1)
+$r = Run $pkgB @('-Follow')
+$r = Run $pkgB @('-Action', 'Uninstall')
+Check 'uninstall removes the companion' ($r.Code -eq 0 -and -not (Test-Path "$obsDir\patient-zero-follow"))
+$port2 = Join-Path $Root 'obs-portable2'
+New-Item -ItemType Directory -Force "$port2\bin\64bit" | Out-Null
+$r = Run $pkgB @('-SkipVst3', '-Follow', '-PortableObs', $port2) -ObsScan "$port2\obs-plugins\64bit;$port2\data\obs-plugins"
+Check 'portable: companion DLL in obs-plugins\64bit' ($r.Code -eq 0 -and (Test-Path "$port2\obs-plugins\64bit\patient-zero-follow.dll"))
+$r = Run $pkgB @('-SkipVst3', '-PortableObs', $port2, '-Action', 'Uninstall') -ObsScan "$port2\obs-plugins\64bit;$port2\data\obs-plugins"
+Check 'portable uninstall removes the companion' ($r.Code -eq 0 -and -not (Test-Path "$port2\obs-plugins\64bit\patient-zero-follow.dll"))
 
 Check 'unrelated plug-ins untouched at the end' ((Get-Unrelated) -eq $unrelated)
 Write-Host ''

@@ -54,6 +54,7 @@ $scenarios = [ordered]@{
     'm6-rate-change'          = 'T18 sender restarts at another sample rate: reconfigures, no faults, rate reported'
     'm6-inject'               = 'M6 injected mapping errors (run mode, version, cursors): visible, never replayed, recovers'
     'm6-idle-cpu'             = 'M6 idle CPU constant while waiting/reconnecting (short vs long wait windows)'
+    'm8-transport'            = 'M8 protocol 1.1 transport words: every scripted edge reaches the receiver in order, audio unaffected'
 }
 if ($Scenario -eq 'list') { $scenarios.GetEnumerator() | ForEach-Object { '{0,-34} {1}' -f $_.Key, $_.Value }; return }
 if (-not $scenarios.Contains($Scenario)) { throw "unknown scenario '$Scenario' (use -Scenario list)" }
@@ -312,6 +313,31 @@ try {
             Check ($fs.gaps -eq 0 -and $fs.frames_verified -gt 96000) "final reader clean after 15 killed readers (frames $($fs.frames_verified))"
             Check ($abandoned -eq 14) "abandoned reader lease acquired and revalidated $abandoned/14 times"
             Check $writerAlive 'writer kept running throughout'
+        }
+        'm8-transport' {
+            # docs/12 "IPC scenario": scripted transport edges through the receiver engine; the audio
+            # span must not notice them (publication ignores the transport).
+            $p = Start-Tool sb-publish pub ((Common) + '--signal', 'counter', '--block', '128', '--seconds', '12',
+                '--transport', 'play@2s,stop@6s,play@8s,stop@8.5s,none@9.5s')
+            $null = Wait-Event $p 'ready' 10
+            $r = Start-Tool sb-receive rx ((Common) + '--seconds', '11')
+            $null = Wait-Exit $r 30; $null = Wait-Exit $p 30
+            $s = Get-Summary $r
+            Assert-CleanReceiver $s
+            Check ($s.span_starts -eq 1 -and $s.dropouts -eq 0) "one continuous audio span across all edges (starts=$($s.span_starts) dropouts=$($s.dropouts))"
+            Check ($s.transport_malformed -eq 0) 'no malformed transport words'
+            $pub = @(Get-Events $p | Where-Object { $_.event -eq 'transport' -and $_.count -ge 1 })
+            $rx = @(Get-Events $r | Where-Object { $_.event -eq 'transport' })
+            $freq = [Diagnostics.Stopwatch]::Frequency
+            $order = @($rx | ForEach-Object { $_.state }) -join ','
+            Check ($order -match 'stopped,playing,stopped,playing,stopped,unknown') "receiver saw the scripted sequence ($order)"
+            foreach ($e in $pub) {
+                if ($e.state -eq 'unknown') { continue }  # an unknown reading reports count 0
+                $o = @($rx | Where-Object { $_.count -eq $e.count -and $_.state -eq $e.state })
+                if (-not $o.Count) { Check $false "edge $($e.count) ($($e.state)) observed"; continue }
+                $ms = ([double]$o[0].qpc - [double]$e.qpc) * 1000.0 / $freq
+                Check ($ms -ge 0 -and $ms -lt 100) ("edge {0} ({1}) observed after {2:N1} ms (< 100 ms)" -f $e.count, $e.state, $ms)
+            }
         }
         'm3a-basic' {
             $p = Start-Tool sb-publish pub ((Common) + '--signal', 'counter', '--block', '128', '--seconds', '14')

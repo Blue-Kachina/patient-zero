@@ -31,6 +31,7 @@ struct Value {
         return it->second;
     }
     bool is_null() const { return kind == Kind::null; }
+    bool has(const std::string& k) const { return kind == Kind::object && obj.count(k) != 0; }
 };
 
 class Parser {

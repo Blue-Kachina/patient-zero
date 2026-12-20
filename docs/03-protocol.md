@@ -1,4 +1,4 @@
-# 03 · SBIPC 1.0 local audio contract
+# 03 · SBIPC 1.1 local audio contract
 
 [Architecture](02-architecture.md) / [Fixtures](../verification/README.md) / [Win32 references W1–W7](11-evidence.md)
 
@@ -33,13 +33,13 @@ Snapshot the published cursor W. Check R ≤ W and W−R ≤ 256 before discardi
 
 ## Mapping layout
 
-4096 bytes of header plus 256 records × 4160 bytes = **1,069,056 bytes**. All offsets in decimal bytes. Integers unsigned unless stated. Fixed width. Use explicit offsets and `memcpy` for ordinary fields. Atomic words have dedicated aligned storage. Never overlay a packed C++ struct on the mapping. Reserved bytes start zero. v1.0 writers keep them zero and readers ignore them.
+4096 bytes of header plus 256 records × 4160 bytes = **1,069,056 bytes**. All offsets in decimal bytes. Integers unsigned unless stated. Fixed width. Use explicit offsets and `memcpy` for ordinary fields. Atomic words have dedicated aligned storage. Never overlay a packed C++ struct on the mapping. Reserved bytes start zero. Writers keep them zero and readers ignore them. Revision 1.1 ([R6](01-product.md#decision-log--revisions), [12](12-transport-follow.md#protocol-11)) gives meaning to bytes 88–103 only. A 1.0 writer leaves them zero, so a 1.1 reader reads its transport as unknown.
 
 | Offset | Width | Type / value | Writer |
 |---:|---:|---|---|
 | 0 | 8 | ASCII `SBPCM001`, no NUL | Init only |
 | 8 | 2 | major = 1 | Init |
-| 10 | 2 | minor = 0, exact for this revision | Init |
+| 10 | 2 | minor: writers write 1; readers accept 0 (1.0) and 1 | Init |
 | 12 | 4 | header bytes = 4096 | Init |
 | 16 | 4 | record stride = 4160 | Init |
 | 20 | 4 | capacity = 256 | Init |
@@ -53,7 +53,9 @@ Snapshot the published cursor W. Check R ≤ W and W−R ≤ 256 before discardi
 | 64 | 8 | lifecycle 0 initializing, 1 ready, 2 closing | Publisher |
 | 72 | 8 | heartbeat in raw QPC ticks | Publisher |
 | 80 | 8 | run word, low 56 bits nonzero monotonically increasing run ID, high byte mode | Publisher |
-| 88–127 | 40 | reserved | — |
+| 88 | 8 | 1.1 transport word (advisory): bit 0 known, bit 1 playing, bits 2–7 zero, bits 8–63 transition count from 0 per generation. Ignored when minor = 0 | Publisher |
+| 96 | 8 | 1.1 transport QPC: raw QPC of the last realtime `process` call that refreshed the word, 0 = never | Publisher |
+| 104–127 | 24 | reserved | — |
 | 128 | 8 | W, next record sequence to commit, initially 0 | Publisher |
 | 136–191 | 56 | reserved | — |
 | 192 | 8 | R, next record sequence to consume, initially 0 | Reader only |
@@ -104,4 +106,4 @@ The writer cannot reuse a slot until the consumer has copied it and released R. 
 
 ## Compatibility
 
-Both sides reject unknown minor and major versions. A breaking change gets a new namespace, magic, decoder and fixtures. A missing older namespace looks like a missing sender. Include protocol version in both version displays. Keep route and plug-in identity independent of protocol version. The [offline vectors](../verification/vectors/cases.json) describe a synthetic connected snapshot, including slot wrap. They are not live mappings to attach to.
+Both sides reject unknown minor and major versions. Readers accept minor 0 and 1; a 1.0 reader rejects a 1.1 writer and shows VERSION, so install the pair together. A malformed transport word (bits 2–7 set, playing without known, a count going backwards in one generation, or a QPC in the future beyond the 20 ms skew) reads as unknown and is counted; it never detaches the audio. A breaking change gets a new namespace, magic, decoder and fixtures. A missing older namespace looks like a missing sender. Include protocol version in both version displays. Keep route and plug-in identity independent of protocol version. The [offline vectors](../verification/vectors/cases.json) describe a synthetic connected snapshot, including slot wrap. They are not live mappings to attach to.

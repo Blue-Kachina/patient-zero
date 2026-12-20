@@ -81,6 +81,11 @@ struct RxSnapshot {
     std::uint64_t fade_outs = 0, fade_ins = 0;
     std::uint64_t run_splices = 0;  // eligible run changes that cleared converter history
     std::uint64_t logged_transitions = 0, suppressed_logs = 0;
+    // M8 transport (docs/12): advisory, derived per tick; unknown unless attached and eligible.
+    std::uint8_t transport = 0;            // sb::follow::Transport: 0 unknown, 1 stopped, 2 playing
+    std::uint64_t transport_count = 0;     // transition count of the attached generation
+    std::uint32_t transport_age_ms = 0;
+    std::uint64_t transport_malformed = 0; // words rejected as malformed (diagnostic)
 };
 
 class ReceiverEngine {
@@ -125,5 +130,7 @@ private:
 // Multi-line diagnostics for the properties panel (docs/02): route, connection result, last error,
 // format, pre-pop depth, correction, lateness, gaps, drops, starvations, reconnects, fades.
 std::string describe_details(const RxSnapshot& s);
+// "playing" / "stopped" / "unknown".
+[[nodiscard]] const char* transport_text(const RxSnapshot& s) noexcept;
 
 }  // namespace sb::win

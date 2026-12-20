@@ -1,4 +1,4 @@
-"""Canonical revision 1 byte fixtures. Offline snapshots only. Python 3.10+."""
+"""Canonical revision 1 byte fixtures (SBIPC 1.0 cases 0-11, 1.1 transport cases appended). Offline snapshots only. Python 3.10+."""
 from pathlib import Path
 import argparse, struct, hashlib, json
 
@@ -29,7 +29,7 @@ def fixture():
 def inspect(b):
     if len(b)!=SIZE: return 'extent'
     magic,major,minor,h,s,cap,hz,c,fmt,bus,pid,gen,freq=FIXED.unpack_from(b)
-    if (magic,major,minor,h,s,cap,c,fmt)!=(b'SBPCM001',1,0,HEADER,STRIDE,CAP,2,1): return 'format'
+    if (magic,major,h,s,cap,c,fmt)!=(b'SBPCM001',1,HEADER,STRIDE,CAP,2,1) or minor not in (0,1): return 'format'
     if hz not in (44100,48000,96000) or bus!=1 or not pid or not any(gen) or freq!=10000000: return 'metadata'
     if u64(b,64)!=1 or not u64(b,80): return 'state'
     w,r=u64(b,128),u64(b,192)
@@ -42,6 +42,20 @@ def inspect(b):
         if expected is not None and f!=expected: return 'gap'
         expected=f+n
     return 'ok'
+
+def transport(b):
+    # 1.1 transport word at 88 (docs/12): bit 0 known, bit 1 playing, bits 2-7 zero, count above.
+    # A 1.0 header (minor 0) ignores its reserved bytes: unknown.
+    if struct.unpack_from('<H',b,10)[0]<1: return 'unknown'
+    flags=u64(b,88)&0xFF
+    if flags&~3 or (flags&2 and not flags&1): return 'malformed'
+    if not flags&1: return 'unknown'
+    return 'playing' if flags&2 else 'stopped'
+
+def patched(b,patches):
+    t=bytearray(b)
+    for off,width,value in patches: t[off:off+width]=value.to_bytes(width,'little')
+    return t
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -66,12 +80,29 @@ def main():
         assert inspect(t)==expected,(i,inspect(t))
         tests.append(dict(id=i,offset=offset,width=width,value=value,expect=expected,
                           sha256=hashlib.sha256(t).hexdigest()))
+    hb=123459999
+    v11=[('ok','playing',[(10,2,1),(88,8,(3<<8)|3),(96,8,hb)]),
+         ('ok','stopped',[(10,2,1),(88,8,(4<<8)|1),(96,8,hb)]),
+         ('ok','unknown',[(10,2,1)]),
+         ('ok','malformed',[(10,2,1),(88,8,2),(96,8,hb)]),
+         ('ok','malformed',[(10,2,1),(88,8,(1<<8)|5),(96,8,hb)]),
+         ('ok','unknown',[(10,2,0),(88,8,(3<<8)|3),(96,8,hb)]),
+         ('format',None,[(10,2,2)])]
+    for expected,tr,patches in v11:
+        t=patched(b,patches)
+        i=len(tests)
+        assert inspect(t)==expected,(i,inspect(t))
+        assert (transport(t) if expected=='ok' else None)==tr,(i,transport(t))
+        tests.append(dict(id=i,offset=None,width=0,value=0,expect=expected,
+                          sha256=hashlib.sha256(t).hexdigest(),
+                          patches=[dict(offset=o,width=w,value=v) for o,w,v in patches],transport=tr))
+    assert transport(b)=='unknown'
     state=struct.pack('<4sHHBB6x',b'SBST',1,16,1,0)
-    spec={'name':'SBIPC 1.0','map_bytes':SIZE,'state_A_enabled_hex':state.hex(),
+    spec={'name':'SBIPC 1.1','map_bytes':SIZE,'state_A_enabled_hex':state.hex(),
           'left':[.25,0,-1,.5,-.125],'right':[-.5,.125,1,-.25,0],'tests':tests}
     for name,data in [('wrap.bin',b),('cases.json',(json.dumps(spec,indent=2)+'\n').encode())]:
         path=HERE/name
         if a.write: path.write_bytes(data)
         assert path.read_bytes()==data,name
-    print('PASS: 12 snapshot cases, 5 stereo frames, slot 255 -> 0, state A.')
+    print(f'PASS: {len(tests)} snapshot cases (12 at 1.0, {len(tests)-12} at 1.1), 5 stereo frames, slot 255 -> 0, state A.')
 if __name__=='__main__': main()

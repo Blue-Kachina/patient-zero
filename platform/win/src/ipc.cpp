@@ -309,6 +309,11 @@ void WriterEndpoint::heartbeat(std::uint64_t now) noexcept {
 void WriterEndpoint::set_run(std::uint64_t run_word) noexcept {
     if (view_.valid()) InterlockedWords::store(view_.bytes().data() + wire::off::run, run_word);
 }
+void WriterEndpoint::set_transport(std::uint64_t word, std::uint64_t qpc) noexcept {
+    if (!view_.valid()) return;
+    InterlockedWords::store(view_.bytes().data() + wire::off::transport_qpc, qpc);
+    InterlockedWords::store(view_.bytes().data() + wire::off::transport, word);
+}
 void WriterEndpoint::retire() noexcept {
     if (view_.valid()) {
         InterlockedWords::store(view_.bytes().data() + wire::off::lifecycle,

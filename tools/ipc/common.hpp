@@ -116,6 +116,54 @@ private:
     std::vector<std::string> v_;
 };
 
+// Scripted host transport for M8 tests (docs/12): "play@2s,stop@6s,none@7s" (seconds of audio
+// time, ascending). Before the first event the transport is known and stopped; "none" means the
+// host passes no process context.
+class TransportSchedule {
+public:
+    bool parse(const std::string& spec) {
+        ev_.clear();
+        std::size_t i = 0;
+        while (i < spec.size()) {
+            std::size_t j = spec.find(',', i);
+            if (j == std::string::npos) j = spec.size();
+            const std::string item = spec.substr(i, j - i);
+            const auto at = item.find('@');
+            if (at == std::string::npos || item.empty() || item.back() != 's') return false;
+            Event e;
+            const std::string verb = item.substr(0, at);
+            if (verb == "play") e = {0, true, true};
+            else if (verb == "stop") e = {0, true, false};
+            else if (verb == "none") e = {0, false, false};
+            else return false;
+            char* end = nullptr;
+            const std::string num = item.substr(at + 1, item.size() - at - 2);
+            e.t = std::strtod(num.c_str(), &end);
+            if (num.empty() || !end || *end != '\0' || e.t < 0 || (!ev_.empty() && e.t < ev_.back().t)) return false;
+            ev_.push_back(e);
+            i = j + 1;
+        }
+        return !ev_.empty();
+    }
+    [[nodiscard]] bool empty() const noexcept { return ev_.empty(); }
+    void at(double seconds, bool& known, bool& playing) const noexcept {
+        known = true;
+        playing = false;
+        for (const Event& e : ev_) {
+            if (e.t > seconds) break;
+            known = e.known;
+            playing = e.playing;
+        }
+    }
+
+private:
+    struct Event {
+        double t;
+        bool known, playing;
+    };
+    std::vector<Event> ev_;
+};
+
 // Ctrl+C / Ctrl+Break / close -> interrupt the tool's waiter.
 inline sb::win::Waiter* g_waiter = nullptr;
 inline BOOL WINAPI on_console_ctrl(DWORD) {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// sb-publish: standalone SBIPC 1.0 test writer (docs/08 M2).
+// sb-publish: standalone SBIPC 1.1 test writer (docs/08 M2; transport words docs/12).
 //   sb-publish --route A --rate 48000 --block 128 --signal stereo-id --seconds 30 [--json]
 // Test-only options:
 //   --ppm X               cadence adjustment (positive = faster than nominal)
@@ -14,6 +14,9 @@
 //   --poke OFF:WIDTH:VAL  after creating the generation, overwrite WIDTH (1,2,4,8) little-endian
 //                         bytes at header offset OFF (< 4096) with VAL: a verification/vectors
 //                         header mutation served live (M7 T22 mismatched-protocol check)
+//   --transport SPEC      M8: scripted transport words, e.g. "play@2s,stop@6s,none@7s" (audio
+//                         seconds). Without it the transport stays unknown (word 0), as a sender
+//                         whose host gives no process context.
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -68,6 +71,7 @@ struct Options {
     std::wstring tag;
     bool poke = false;
     std::uint64_t poke_off = 0, poke_width = 0, poke_value = 0;
+    sbtool::TransportSchedule transport;
 };
 
 int usage(const char* why) {
@@ -117,6 +121,7 @@ int main(int argc, char** argv) {
         if (!e3 || *e3 != 0 || !w_ok || o.poke_off + o.poke_width > 4096) return usage("--poke OFF:WIDTH:VALUE");
         o.poke = true;
     }
+    if (a.value("--transport", s) && !o.transport.parse(s)) return usage("bad --transport (play@2s,stop@6s,none@7s)");
     o.json = a.flag("--json");
     if (a.leftovers(s)) return usage(("unknown argument " + s).c_str());
 
@@ -210,6 +215,8 @@ int main(int argc, char** argv) {
     bool stall_reported = false;
     double next_tick = static_cast<double>(stream_t0);  // absolute schedule, resynced after a stall
 
+    std::uint64_t transport_word = 0;
+    bool transport_started = false;
     while (!expired() && (o.frames == 0 || frame < o.frames)) {
         std::uint64_t now = win::qpc_now();
         const bool stalled = stall_enabled && now >= stall_begin && now < stall_end;
@@ -230,6 +237,20 @@ int main(int argc, char** argv) {
         std::uint64_t done = 0;
         const std::uint64_t block = o.frames ? std::min(o.block, o.frames - frame) : o.block;
         const std::uint64_t cb_qpc = win::qpc_now();
+        if (!o.transport.empty()) {  // one transport refresh per "callback", like the sender
+            bool known = false, playing = false;
+            o.transport.at(static_cast<double>(frame) / o.rate, known, playing);
+            const std::uint64_t flags = wire::make_transport_word(known, playing, 0);
+            if (flags != (transport_word & wire::kTransportFlagMask) || !transport_started) {
+                transport_word = wire::make_transport_word(known, playing,
+                                                           transport_started ? wire::transport_count_of(transport_word) + 1 : 0);
+                transport_started = true;
+                JsonLine("transport").str("state", playing ? "playing" : known ? "stopped" : "unknown")
+                    .u("count", wire::transport_count_of(transport_word)).u("qpc", cb_qpc)
+                    .f("audio_s", static_cast<double>(frame) / o.rate).emit();
+            }
+            ep.set_transport(transport_word, cb_qpc);
+        }
         const std::uint64_t lead_frames = o.lead_ms * o.rate / 1000;
         while (done < block) {
             const auto n = static_cast<std::uint32_t>(std::min<std::uint64_t>(block - done, wire::kMaxFrames));

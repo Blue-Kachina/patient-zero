@@ -17,6 +17,10 @@ extern "C" {
 // Stable identifiers (docs/05 "Module contract"). Persisted interfaces: never change.
 #define SB_OBS_SOURCE_ID "patient_zero_audio_v1"
 #define SB_OBS_SETTING_ROUTE "route"
+// M8 (docs/12): persisted bool, default false; a missing key (older collections) reads false.
+#define SB_OBS_SETTING_FOLLOW "follow_transport"
+// Global proc registered only by the optional patient-zero-follow companion module.
+#define SB_OBS_FOLLOW_PRESENT_PROC "patient_zero_follow_present"
 
 void sb_obs_register_source(void);
 

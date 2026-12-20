@@ -19,6 +19,8 @@
     5. Copies the VST3 bundle to %LOCALAPPDATA%\Programs\Common\VST3 (per user) and the OBS
        module to %ProgramData%\obs-studio\plugins (all users; needs administrator once), or with
        -PortableObs into a portable OBS folder's obs-plugins\64bit and data\obs-plugins.
+       With -Follow (Install-WithFollow.cmd) it also installs the optional patient-zero-follow
+       companion (docs/12): OBS recording follows the Cubase transport, opt-in per source.
     6. Verifies the installed bytes and writes %LOCALAPPDATA%\PatientZero\installed.json.
   If any step fails after the backup, it puts the previous files back.
 
@@ -43,6 +45,8 @@ param(
     [switch]$SkipVst3,
     [switch]$SkipObs,
     [switch]$RemoveOldCopies,
+    # Also install the optional patient-zero-follow companion module (M8, docs/12).
+    [switch]$Follow,
     # Folders searched for other copies (';'-separated also accepted). Defaults: the standard ones.
     [string[]]$Vst3ScanDirs = @(),
     [string[]]$ObsScanDirs = @(),
@@ -60,7 +64,10 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
 $OwnNames = @('patient-zero.vst3', 'streambridge-send.vst3', 'patient-zero-obs', 'streambridge-obs',
-    'patient-zero-obs.dll', 'streambridge-obs.dll')
+    'patient-zero-obs.dll', 'streambridge-obs.dll', 'patient-zero-follow', 'patient-zero-follow.dll')
+# Without -Follow an installed companion is neither replaced nor reported as another copy.
+$ObsNames = @('patient-zero-obs', 'streambridge-obs', 'patient-zero-obs.dll', 'streambridge-obs.dll',
+    'patient-zero-follow', 'patient-zero-follow.dll')
 
 function Say([string]$Text) {
     Write-Host $Text
@@ -102,6 +109,7 @@ $Manifest = Join-Path $StateDir 'installed.json'
 $doVst3 = -not $SkipVst3
 $doObs = -not $SkipObs
 if (-not ($doVst3 -or $doObs)) { Stop-Script 1 'Nothing to do: both -SkipVst3 and -SkipObs were given.' }
+if ($Follow -and -not $doObs) { Stop-Script 1 '-Follow installs an OBS module; it cannot be combined with -SkipObs.' }
 
 # ---- helpers ---------------------------------------------------------------------------------
 function Assert-Own([string]$Path) {
@@ -187,7 +195,7 @@ function Find-OtherCopies([string[]]$Exclude) {
     foreach ($dir in $(if ($doObs) { $ObsScanDirs } else { @() })) {
         if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
         $found += @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue |
-                Where-Object { @('patient-zero-obs', 'streambridge-obs', 'patient-zero-obs.dll', 'streambridge-obs.dll') -contains $_.Name.ToLowerInvariant() } |
+                Where-Object { $ObsNames -contains $_.Name.ToLowerInvariant() -and ($Follow -or $_.Name -notlike 'patient-zero-follow*') } |
                 ForEach-Object { $_.FullName })
     }
     $ex = @($Exclude | ForEach-Object { $_.ToLowerInvariant() })
@@ -216,6 +224,15 @@ function Get-InstallItems {
             $items += [pscustomobject]@{ Src = (Join-Path $mod 'data'); Dst = (Join-Path $PortableObs 'data\obs-plugins\patient-zero-obs') }
         } else {
             $items += [pscustomobject]@{ Src = $mod; Dst = (Join-Path $ObsPluginsDir 'patient-zero-obs') }
+        }
+        if ($Follow) {
+            $fol = Join-Path $PackageRoot 'obs\patient-zero-follow'
+            if (-not (Test-Path -LiteralPath $fol)) { throw 'this package has no patient-zero-follow companion (obs\patient-zero-follow); -Follow needs a release from M8 on' }
+            if ($PortableObs) {
+                $items += [pscustomobject]@{ Src = (Join-Path $fol 'bin\64bit\patient-zero-follow.dll'); Dst = (Join-Path $PortableObs 'obs-plugins\64bit\patient-zero-follow.dll') }
+            } else {
+                $items += [pscustomobject]@{ Src = $fol; Dst = (Join-Path $ObsPluginsDir 'patient-zero-follow') }
+            }
         }
     }
     , $items
@@ -273,6 +290,7 @@ function Invoke-Elevated([string[]]$WritePaths) {
     if ($SkipVst3) { $argv += '-SkipVst3' }
     if ($SkipObs) { $argv += '-SkipObs' }
     if ($RemoveOldCopies) { $argv += '-RemoveOldCopies' }
+    if ($Follow) { $argv += '-Follow' }
     if ($SkipHostCheck) { $argv += '-SkipHostCheck' }
     $exe = (Get-Process -Id $PID).Path
     try {
@@ -388,6 +406,10 @@ function Invoke-Install {
     Say ''
     Say 'Next: start Cubase and let it scan. In OBS, Settings > Audio must be 44.1 kHz or 48 kHz, Stereo'
     Say '(restart OBS after changing it). Then add Sources > + > Patient Zero with the same output vector.'
+    if ($Follow) {
+        Say 'Follow companion installed: in the Patient Zero source properties tick "Start and stop OBS recording'
+        Say 'with the Cubase transport". A real-time export in Cubase also starts a recording; offline export does not.'
+    }
     Say 'To undo this install, run Restore.cmd. To remove Patient Zero, run Uninstall.cmd.'
 }
 
@@ -408,7 +430,11 @@ function Get-CurrentItems {
         if ($PortableObs) {
             $guess += Join-Path $PortableObs 'obs-plugins\64bit\patient-zero-obs.dll'
             $guess += Join-Path $PortableObs 'data\obs-plugins\patient-zero-obs'
-        } else { $guess += Join-Path $ObsPluginsDir 'patient-zero-obs' }
+            $guess += Join-Path $PortableObs 'obs-plugins\64bit\patient-zero-follow.dll'
+        } else {
+            $guess += Join-Path $ObsPluginsDir 'patient-zero-obs'
+            $guess += Join-Path $ObsPluginsDir 'patient-zero-follow'
+        }
     }
     , @($guess | Where-Object { Test-Path -LiteralPath $_ })
 }

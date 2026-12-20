@@ -49,6 +49,7 @@ sb_add_unit_test(test_receiver_policy LABELS M2)
 sb_add_unit_test(test_playout LABELS M3a)
 sb_add_unit_test(test_sender LABELS "M3b;T09;T10")
 sb_add_unit_test(test_drift LABELS "M5")
+sb_add_unit_test(test_transport_follow LABELS "M8")
 sb_add_unit_test(test_src_fidelity LIBS sb-src LABELS "M5;T15;T16" TIMEOUT 600)
 sb_add_unit_test(test_src_faults LIBS sb-src LABELS "M5;T14" TIMEOUT 600)
 sb_add_unit_test(test_clock_harness LIBS sb-src LABELS "M5;T13" TIMEOUT 1800)
@@ -77,7 +78,8 @@ if(SB_ENABLE_INTEGRATION_TESTS AND WIN32)
         "m3a-format|M3a" "m3a-busy|M3a" "m3a-host-stall|M3a" "m3a-quiet|M3a"
         "m5-rates|M5" "m5-quiet|M5"
         "m6-four-routes|M6,T17" "m6-route-storm|M6" "m6-freeze-receiver|M6,T18" "m6-freeze-both|M6,T18"
-        "m6-rate-change|M6,T18" "m6-inject|M6" "m6-idle-cpu|M6")
+        "m6-rate-change|M6,T18" "m6-inject|M6" "m6-idle-cpu|M6"
+        "m8-transport|M8")
     foreach(entry IN LISTS sb_ipc_scenarios)
         string(REPLACE "|" ";" parts "${entry}")
         string(REPLACE "," ";" parts "${parts}")

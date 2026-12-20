@@ -57,7 +57,7 @@ Cubase audio engine ──► Send insert ────────────�
 | [09 · Verification](docs/09-verification.md) | Which failures must be reproduced? What constitutes a pass? |
 | [10 · Operator guide](docs/10-operations.md) | How do we wire the rig, calibrate, troubleshoot and roll back? |
 | [11 · Research register](docs/11-evidence.md) | Which claims have upstream support? Which decisions need bench evidence? |
-| [12 · Transport follow (M8, not built)](docs/12-transport-follow.md) | How could OBS start and stop a recording with the Cubase transport? |
+| [12 · Transport follow (M8, built, host trials pending)](docs/12-transport-follow.md) | How could OBS start and stop a recording with the Cubase transport? |
 | [Verification tools](verification/README.md) | How do we rerun the byte, clock and stereo checks? |
 | [Progress record](records/progress.md) · [Trial template](records/trial-template.md) | What has actually been demonstrated? |
 

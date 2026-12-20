@@ -14,6 +14,7 @@ control word. The engine worker owns the lease, the view and every obs_source_ou
 
 #include <util/platform.h>
 
+#include <atomic>
 #include <cstdint>
 #include <exception>
 #include <new>
@@ -66,6 +67,7 @@ struct PatientZeroSource {
     // destroyed after the engine's worker has been joined (member order).
     sb::rx::SrcConverter converter;
     sb::win::ReceiverEngine engine;
+    std::atomic<bool> follow{false};  // follow_transport setting (M8); read by the companion's proc call
 
     explicit PatientZeroSource(obs_source_t* s)
         : source(s), sink(s), engine(sink, sb::win::ReceiverEngine::Config{{}, &converter}) {}
@@ -75,7 +77,20 @@ std::uint32_t valid_route(long long v) noexcept { return v >= 0 && v <= 8 ? stat
 
 const char* sb_get_name(void*) { return obs_module_text("PatientZero"); }
 
-void sb_get_defaults(obs_data_t* settings) { obs_data_set_default_int(settings, SB_OBS_SETTING_ROUTE, 0); }
+void sb_get_defaults(obs_data_t* settings) {
+    obs_data_set_default_int(settings, SB_OBS_SETTING_ROUTE, 0);
+    obs_data_set_default_bool(settings, SB_OBS_SETTING_FOLLOW, false);
+}
+
+// True when the optional companion module has registered its global proc (docs/12).
+bool follow_companion_present() noexcept {
+    calldata_t cd;
+    calldata_init(&cd);
+    const bool found = proc_handler_call(obs_get_proc_handler(), SB_OBS_FOLLOW_PRESENT_PROC, &cd);
+    const bool present = found && calldata_bool(&cd, "present");
+    calldata_free(&cd);
+    return present;
+}
 
 void sb_update(void* data, obs_data_t* settings) {
     try {
@@ -83,6 +98,7 @@ void sb_update(void* data, obs_data_t* settings) {
         if (!self) return;
         // Invalid values are treated as Off. Copy only; never map, block or join here.
         self->engine.set_route(valid_route(obs_data_get_int(settings, SB_OBS_SETTING_ROUTE)));
+        self->follow.store(obs_data_get_bool(settings, SB_OBS_SETTING_FOLLOW), std::memory_order_relaxed);
     } catch (...) {
     }
 }
@@ -118,6 +134,17 @@ void sb_status_proc(void* data, calldata_t* cd) {
     calldata_set_int(cd, "convert_faults", static_cast<long long>(s.convert_faults));
 }
 
+// M8 (docs/12): atomics only, safe from any thread. state: 0 unknown, 1 stopped, 2 playing.
+void sb_transport_proc(void* data, calldata_t* cd) {
+    auto* self = static_cast<PatientZeroSource*>(data);
+    if (!self) return;
+    const sb::win::RxSnapshot s = self->engine.snapshot();
+    calldata_set_int(cd, "state", s.transport);
+    calldata_set_int(cd, "count", static_cast<long long>(s.transport_count));
+    calldata_set_int(cd, "age_ms", s.transport_age_ms);
+    calldata_set_bool(cd, "follow", self->follow.load(std::memory_order_relaxed));
+}
+
 void* sb_create(obs_data_t* settings, obs_source_t* source) {
     try {
         auto* self = new (std::nothrow) PatientZeroSource(source);
@@ -141,6 +168,8 @@ void* sb_create(obs_data_t* settings, obs_source_t* source) {
                          " out int input_rate, out float correction_ppm, out int depth_min, out int depth_max,"
                          " out int tail_pads, out int suspected_starvations, out int convert_faults)",
                          sb_status_proc, self);
+        proc_handler_add(ph, "void patient_zero_transport(out int state, out int count, out int age_ms, out bool follow)",
+                         sb_transport_proc, self);
         sb_update(self, settings);  // starts inactive until activate
         obs_log(LOG_INFO, "source created (output vector %d, converter %s)", static_cast<int>(self->engine.desired_route()),
                 self->converter.name());
@@ -175,7 +204,7 @@ bool sb_refresh(obs_properties_t* props, obs_property_t*, void* data) {
     obs_property_t* status = obs_properties_get(props, "status");
     if (!self || !status) return false;
     const sb::win::RxSnapshot snap = self->engine.snapshot();
-    const std::string text = sb::win::describe(snap);
+    const std::string text = sb::win::describe(snap) + "\nTransport: " + sb::win::transport_text(snap);
     obs_property_set_description(status, text.c_str());  // plain text, never a format string
     if (obs_property_t* details = obs_properties_get(props, "details")) {
         obs_property_set_description(details, sb::win::describe_details(snap).c_str());
@@ -205,8 +234,15 @@ obs_properties_t* sb_get_properties(void* data) {
         std::string details;
         if (auto* self = static_cast<PatientZeroSource*>(data)) {
             const sb::win::RxSnapshot snap = self->engine.snapshot();
-            text = sb::win::describe(snap);
+            text = sb::win::describe(snap) + "\nTransport: " + sb::win::transport_text(snap);
             details = sb::win::describe_details(snap);
+        }
+        // M8: opt-in per source; usable only with the separately installed companion module.
+        obs_property_t* follow = obs_properties_add_bool(props, SB_OBS_SETTING_FOLLOW, obs_module_text("FollowTransport"));
+        if (!follow_companion_present()) {
+            obs_property_set_enabled(follow, false);
+            obs_property_t* hint = obs_properties_add_text(props, "follow_hint", obs_module_text("FollowMissing"), OBS_TEXT_INFO);
+            obs_property_text_set_info_type(hint, OBS_TEXT_INFO_NORMAL);
         }
         obs_property_t* status = obs_properties_add_text(props, "status", text.c_str(), OBS_TEXT_INFO);
         obs_property_text_set_info_type(status, OBS_TEXT_INFO_NORMAL);

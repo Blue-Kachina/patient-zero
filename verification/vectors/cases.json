@@ -1,5 +1,5 @@
 {
-  "name": "SBIPC 1.0",
+  "name": "SBIPC 1.1",
   "map_bytes": 1069056,
   "state_A_enabled_hex": "53425354010010000100000000000000",
   "left": [
@@ -112,6 +112,168 @@
       "value": 4,
       "expect": "gap",
       "sha256": "a44315bfd06aed8260e53ecbc8d83e08dec98a1f571e16b5b3f3a329f0e0105a"
+    },
+    {
+      "id": 12,
+      "offset": null,
+      "width": 0,
+      "value": 0,
+      "expect": "ok",
+      "sha256": "1f9f562bf06a9086b36963ad18c0ddde2b72ae24cc4ccc80dbee69b96efbf850",
+      "patches": [
+        {
+          "offset": 10,
+          "width": 2,
+          "value": 1
+        },
+        {
+          "offset": 88,
+          "width": 8,
+          "value": 771
+        },
+        {
+          "offset": 96,
+          "width": 8,
+          "value": 123459999
+        }
+      ],
+      "transport": "playing"
+    },
+    {
+      "id": 13,
+      "offset": null,
+      "width": 0,
+      "value": 0,
+      "expect": "ok",
+      "sha256": "e3a8b8ef6910ddb2d6d9d0718f34faff1fb0eb838faba2b7173b77819cbe680d",
+      "patches": [
+        {
+          "offset": 10,
+          "width": 2,
+          "value": 1
+        },
+        {
+          "offset": 88,
+          "width": 8,
+          "value": 1025
+        },
+        {
+          "offset": 96,
+          "width": 8,
+          "value": 123459999
+        }
+      ],
+      "transport": "stopped"
+    },
+    {
+      "id": 14,
+      "offset": null,
+      "width": 0,
+      "value": 0,
+      "expect": "ok",
+      "sha256": "578b428cef802ee8605e082ced779b82e493fada1ba412cd12b5f6498d727673",
+      "patches": [
+        {
+          "offset": 10,
+          "width": 2,
+          "value": 1
+        }
+      ],
+      "transport": "unknown"
+    },
+    {
+      "id": 15,
+      "offset": null,
+      "width": 0,
+      "value": 0,
+      "expect": "ok",
+      "sha256": "10ba21f533ea8e1fd79a77f05d5df472151ca6a45a395b7a53f0551c113770a9",
+      "patches": [
+        {
+          "offset": 10,
+          "width": 2,
+          "value": 1
+        },
+        {
+          "offset": 88,
+          "width": 8,
+          "value": 2
+        },
+        {
+          "offset": 96,
+          "width": 8,
+          "value": 123459999
+        }
+      ],
+      "transport": "malformed"
+    },
+    {
+      "id": 16,
+      "offset": null,
+      "width": 0,
+      "value": 0,
+      "expect": "ok",
+      "sha256": "fcdb3a8c955fce08558a4b840088dacecfb99e9146618548408f8c74836f0c9e",
+      "patches": [
+        {
+          "offset": 10,
+          "width": 2,
+          "value": 1
+        },
+        {
+          "offset": 88,
+          "width": 8,
+          "value": 261
+        },
+        {
+          "offset": 96,
+          "width": 8,
+          "value": 123459999
+        }
+      ],
+      "transport": "malformed"
+    },
+    {
+      "id": 17,
+      "offset": null,
+      "width": 0,
+      "value": 0,
+      "expect": "ok",
+      "sha256": "376684258ffe05d40489f5b13dfdcd3aa6728ebbd0e806b87865507e8dae5bf7",
+      "patches": [
+        {
+          "offset": 10,
+          "width": 2,
+          "value": 0
+        },
+        {
+          "offset": 88,
+          "width": 8,
+          "value": 771
+        },
+        {
+          "offset": 96,
+          "width": 8,
+          "value": 123459999
+        }
+      ],
+      "transport": "unknown"
+    },
+    {
+      "id": 18,
+      "offset": null,
+      "width": 0,
+      "value": 0,
+      "expect": "format",
+      "sha256": "4d40fcc2538335eb7570d040ec850a28ad6b5353e90d82bd41095620101f6301",
+      "patches": [
+        {
+          "offset": 10,
+          "width": 2,
+          "value": 2
+        }
+      ],
+      "transport": null
     }
   ]
 }

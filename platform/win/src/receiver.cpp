@@ -9,6 +9,7 @@
 
 #include "sb/protocol.hpp"
 #include "sb/receiver_policy.hpp"
+#include "sb/transport_follow.hpp"
 #include "sb/wire_ring.hpp"
 
 namespace sb::win {
@@ -101,6 +102,9 @@ struct ReceiverEngine::Impl {
         std::atomic<std::uint8_t> last_error{0};
         std::atomic<std::uint64_t> fade_outs{0}, fade_ins{0}, logged_transitions{0}, suppressed_logs{0};
         std::atomic<std::uint64_t> run_splices{0};
+        std::atomic<std::uint8_t> transport{0};
+        std::atomic<std::uint32_t> transport_age_ms{0};
+        std::atomic<std::uint64_t> transport_count{0}, transport_malformed{0};
     } pub;
 
     // ---- worker-owned state ----
@@ -128,6 +132,7 @@ struct ReceiverEngine::Impl {
     std::uint32_t input_rate = 0;
     std::uint64_t suspected_regular = 0, suspected_catch_up = 0;  // where early drains began
     std::array<float, rx::kQuantum> left{}, right{};
+    follow::TransportReader transport;  // reset on every attachment (count is per generation)
 
     Impl(ReceiverSink& s, Config c) : sink(s), cfg(std::move(c)) {}
 
@@ -279,6 +284,7 @@ struct ReceiverEngine::Impl {
         suppressed = false;
         last_record_ns = sink.now_ns();
         pub.writer_pid.store(reader->metadata().pid, std::memory_order_relaxed);
+        transport.reset();
         pub.attaches.fetch_add(1, std::memory_order_relaxed);
     }
 
@@ -380,7 +386,29 @@ struct ReceiverEngine::Impl {
         return any;
     }
 
+    // M8: two interlocked loads per tick. A missing, stale or malformed transport reads unknown and
+    // never affects the audio path.
+    void publish_transport() noexcept {
+        follow::TransportSnapshot t{};
+        if (active && reader && reader->live() && ring) {
+            follow::TransportReader::Input in;
+            in.attached = true;
+            in.minor = reader->metadata().minor;
+            in.run_word = reader->load(wire::off::run);
+            in.word = reader->load(wire::off::transport);
+            in.qpc = reader->load(wire::off::transport_qpc);
+            in.now_qpc = qpc_now();  // after the loads
+            in.qpc_freq = qpc_freq;
+            t = transport.update(in);
+        }
+        pub.transport_count.store(t.count, std::memory_order_relaxed);
+        pub.transport_age_ms.store(t.age_ms, std::memory_order_relaxed);
+        pub.transport_malformed.store(transport.malformed(), std::memory_order_relaxed);
+        pub.transport.store(static_cast<std::uint8_t>(t.state), std::memory_order_release);
+    }
+
     void publish_stats() noexcept {
+        publish_transport();
         const rx::PlayoutStats& ps = playout.stats();
         pub.buffered.store(playout.buffered(), std::memory_order_relaxed);
         pub.audio_blocks.store(ps.audio_blocks, std::memory_order_relaxed);
@@ -662,6 +690,10 @@ RxSnapshot ReceiverEngine::snapshot() const noexcept {
     s.run_splices = p.run_splices.load(std::memory_order_relaxed);
     s.logged_transitions = p.logged_transitions.load(std::memory_order_relaxed);
     s.suppressed_logs = p.suppressed_logs.load(std::memory_order_relaxed);
+    s.transport = p.transport.load(std::memory_order_acquire);
+    s.transport_count = p.transport_count.load(std::memory_order_relaxed);
+    s.transport_age_ms = p.transport_age_ms.load(std::memory_order_relaxed);
+    s.transport_malformed = p.transport_malformed.load(std::memory_order_relaxed);
     return s;
 }
 
@@ -701,6 +733,10 @@ std::string describe(const RxSnapshot& s) {
     return b;
 }
 
+const char* transport_text(const RxSnapshot& s) noexcept {
+    return follow::to_string(static_cast<follow::Transport>(s.transport <= 2 ? s.transport : 0));
+}
+
 std::string describe_details(const RxSnapshot& s) {
     const char letter = s.route >= 1 && s.route <= 8 ? static_cast<char>('A' + s.route - 1) : '-';
     char b[1024];
@@ -711,7 +747,8 @@ std::string describe_details(const RxSnapshot& s) {
         "Sender %.1f kHz, OBS mix %.1f kHz, pre-pop depth %u..%u frames (%.1f..%.1f ms), correction %+.1f ppm\n"
         "Lateness p99 %.1f ms, max %.1f ms\n"
         "Gaps %llu (%llu frames dropped), IPC drops %llu, stale %llu, starvations %llu, overruns %llu\n"
-        "Reconnects %llu, busy %llu, timing resets %llu, fades %llu/%llu",
+        "Reconnects %llu, busy %llu, timing resets %llu, fades %llu/%llu\n"
+        "Transport: %s",
         letter, to_code(s.status), s.last_error == RxStatus::inactive ? "none" : to_code(s.last_error),
         static_cast<double>(s.input_rate) / 1000.0, static_cast<double>(s.host_rate) / 1000.0, s.depth_min, s.depth_max, depth_ms_min, depth_ms_max,
         s.correction_ppm, static_cast<double>(s.late_p99_us) / 1000.0, static_cast<double>(s.late_max_us) / 1000.0,
@@ -720,7 +757,7 @@ std::string describe_details(const RxSnapshot& s) {
         static_cast<unsigned long long>(s.starvations), static_cast<unsigned long long>(s.overruns),
         static_cast<unsigned long long>(s.attaches ? s.attaches - 1 : 0), static_cast<unsigned long long>(s.lease_busy),
         static_cast<unsigned long long>(s.timing_discontinuities), static_cast<unsigned long long>(s.fade_outs),
-        static_cast<unsigned long long>(s.fade_ins));
+        static_cast<unsigned long long>(s.fade_ins), transport_text(s));
     return b;
 }
 

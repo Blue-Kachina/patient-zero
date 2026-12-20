@@ -14,12 +14,15 @@
        vst3\patient-zero.vst3\                        whole bundle (copy to a VST3 folder)
        obs\patient-zero-obs\bin\64bit\patient-zero-obs.dll   %ProgramData% layout (docs/07)
        obs\patient-zero-obs\data\locale\en-US.ini
+       obs\patient-zero-follow\bin\64bit\patient-zero-follow.dll   optional M8 companion (docs/12),
+                                                      installed only with Setup -Follow
        licenses\  MIT (sender, tools), GPL-2.0 (OBS adapter), Steinberg VST3 SDK (MIT),
                   libsamplerate (BSD-2-Clause), obs-plugintemplate (GPL-2.0 text),
                   VSTGUI (BSD-3-Clause, when the sender is built with the R4 editor)
        dependencies.lock.json, BUILD-RECORD.json (commit, toolchain, hashes, imports, IDs),
        INSTALL.md, RELEASE-NOTES.md (from docs\release\), SHA256SUMS.txt,
-       Setup-PatientZero.ps1 with Install.cmd, Uninstall.cmd and Restore.cmd (from tools\release\)
+       Setup-PatientZero.ps1 with Install.cmd, Install-WithFollow.cmd, Uninstall.cmd and Restore.cmd
+       (from tools\release\)
      plus a corresponding-source ZIP (git archive of the same commit) and a separate symbols ZIP
      that is NOT part of the deliverable.
   Never writes outside the repository's out\ folder. Installs nothing. Signs nothing.
@@ -98,6 +101,9 @@ if ($PackageOnly -and (Test-Path $stage)) {
     $c = (Get-FileHash (Join-Path $stage 'obs\patient-zero-obs\bin\64bit\patient-zero-obs.dll')).Hash
     $d = (Get-FileHash (Join-Path $src 'adapters\obs\build_x64\RelWithDebInfo\patient-zero-obs.dll')).Hash
     if ($a -ne $b -or $c -ne $d) { throw 'staged binaries differ from the build; refusing to re-package' }
+    $sf = Join-Path $stage 'obs\patient-zero-follow\bin\64bit\patient-zero-follow.dll'
+    $bf = Join-Path $src 'adapters\obs\build_x64\RelWithDebInfo\patient-zero-follow.dll'
+    if ((Test-Path $sf) -and (Get-FileHash $sf).Hash -ne (Get-FileHash $bf).Hash) { throw 'staged companion differs from the build; refusing to re-package' }
 }
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 $bundleSrc = Join-Path $sendBuild 'VST3\Release\patient-zero.vst3'
@@ -107,6 +113,13 @@ Copy-Item $bundleSrc (Join-Path $stage 'vst3\') -Recurse
 Get-ChildItem (Join-Path $stage 'vst3') -Recurse -Include *.pdb, *.ilk, *.exp, *.lib | Remove-Item -Force
 Copy-Item $obsDll (Join-Path $stage 'obs\patient-zero-obs\bin\64bit\')
 Copy-Item (Join-Path $src 'adapters\obs\data\locale\en-US.ini') (Join-Path $stage 'obs\patient-zero-obs\data\locale\')
+# M8 companion (built since the commit that added it; older revisions stage without it).
+$followDll = Join-Path $src 'adapters\obs\build_x64\RelWithDebInfo\patient-zero-follow.dll'
+$hasFollow = Test-Path $followDll
+if ($hasFollow) {
+    New-Item -ItemType Directory -Force (Join-Path $stage 'obs\patient-zero-follow\bin\64bit') | Out-Null
+    Copy-Item $followDll (Join-Path $stage 'obs\patient-zero-follow\bin\64bit\')
+}
 $lic = Join-Path $stage 'licenses'
 Copy-Item (Join-Path $src 'LICENSE') (Join-Path $lic 'LICENSE-patient-zero-MIT.txt')
 Copy-Item (Join-Path $src 'adapters\obs\LICENSE') (Join-Path $lic 'LICENSE-patient-zero-obs-GPL-2.0.txt')
@@ -125,7 +138,9 @@ foreach ($doc in 'INSTALL.md', 'RELEASE-NOTES.md') {
     Copy-Item $p $stage
 }
 # Install/uninstall/rollback script and its double-click wrappers, from the same commit.
-foreach ($f in 'Setup-PatientZero.ps1', 'Install.cmd', 'Uninstall.cmd', 'Restore.cmd') {
+$setupFiles = @('Setup-PatientZero.ps1', 'Install.cmd', 'Uninstall.cmd', 'Restore.cmd')
+if ($hasFollow) { $setupFiles += 'Install-WithFollow.cmd' }
+foreach ($f in $setupFiles) {
     $p = Join-Path $src "tools\release\$f"
     if (-not (Test-Path $p)) { throw "missing tools\release\$f in $short (the setup script was added after this commit)" }
     Copy-Item $p $stage
@@ -162,7 +177,9 @@ $record = [ordered]@{
         runtime_imports = Get-Imports $vstBin
     }
     obs = [ordered]@{ module = 'patient-zero-obs'; source_id = $sourceId; libobs_headers = $bs.dependencies.'obs-studio'.version
-        runtime_imports = Get-Imports $stagedObs }
+        runtime_imports = Get-Imports $stagedObs
+        follow_companion = $(if ($hasFollow) { [ordered]@{ module = 'patient-zero-follow'
+                runtime_imports = Get-Imports (Join-Path $stage 'obs\patient-zero-follow\bin\64bit\patient-zero-follow.dll') } } else { $null }) }
     validator = ((Get-Content (Join-Path $logs 'send-validator.log')) | Select-String 'tests passed|Passed' | ForEach-Object { $_.Line.Trim() })
 }
 $record | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $stage 'BUILD-RECORD.json') -Encoding utf8NoBOM
@@ -180,7 +197,7 @@ $symZip = Join-Path $OutRoot "patient-zero-$Version-symbols-NOT-FOR-DISTRIBUTION
 Remove-Item $zip, $srcZip, $symZip -ErrorAction SilentlyContinue
 Compress-Archive -Path $stage -DestinationPath $zip
 Invoke-Native git @('archive', '--format=zip', "--prefix=patient-zero-$Version-source/", '-o', $srcZip, $sha) (Join-Path $logs 'archive.log')
-$pdbs = @(Get-ChildItem $sendBuild -Recurse -Filter 'patient-zero*.pdb') + @(Get-ChildItem (Join-Path $src 'adapters\obs\build_x64\RelWithDebInfo') -Filter 'patient-zero-obs.pdb')
+$pdbs = @(Get-ChildItem $sendBuild -Recurse -Filter 'patient-zero*.pdb') + @(Get-ChildItem (Join-Path $src 'adapters\obs\build_x64\RelWithDebInfo') -Filter 'patient-zero-*.pdb')
 if ($pdbs.Count) { Compress-Archive -Path $pdbs.FullName -DestinationPath $symZip }
 $outSums = foreach ($f in $zip, $srcZip) { "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path $f -Leaf) }
 $outSums | Set-Content (Join-Path $OutRoot "patient-zero-$Version-SHA256SUMS.txt") -Encoding utf8NoBOM

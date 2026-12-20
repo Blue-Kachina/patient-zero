@@ -24,6 +24,14 @@ inline constexpr std::uint32_t kBypassParamId = 101;
 
 enum class HostMode : std::uint8_t { realtime = 0, prefetch = 1, offline = 2, unknown = 3 };
 
+// Host transport for one call (docs/12). known = the host supplied a process context; playing =
+// its kPlaying flag (Cubase also sets it while recording). Read-only input: publication never
+// depends on it (docs/04 block rule 5).
+struct TransportIn {
+    bool known = false;
+    bool playing = false;
+};
+
 // Capture-eligible sample rates. docs/04: 44100/48000/96000 later; M4 enables 48000 only.
 // docs/04 setupProcessing: capture at exactly 44100, 48000 and 96000 (all three since M5); any
 // other rate stays transparent with capture disabled.
@@ -63,6 +71,11 @@ struct SenderShared {
     // Worker status code (sb::win::TxStatus as an integer), written by the worker, read by the
     // callback to forward to the host's read-only Status parameter (M6). Relaxed.
     std::atomic<std::uint64_t> tx_status{0};
+    // Transport (docs/12), written only by realtime process calls with a route selected:
+    // wire::make_transport_word(known, playing, transitions since construction) and the QPC of
+    // the last such call. The worker rebases the count per generation and copies both into the
+    // header. Two plain lock-free stores per call; no other work.
+    std::atomic<std::uint64_t> transport_state{0}, transport_qpc{0};
 
     // UI/state thread: commit a restored setting. Always bumps the revision, retries the CAS.
     void restore(std::uint8_t route, bool bypass) noexcept;
@@ -104,7 +117,8 @@ public:
     void set_processing(bool on) noexcept;
 
     template <typename T>
-    BlockOutcome process(const BlockIO<T>& io, const BlockParams& params, HostMode mode) noexcept;
+    BlockOutcome process(const BlockIO<T>& io, const BlockParams& params, HostMode mode,
+                         TransportIn transport = {}) noexcept;
 
     [[nodiscard]] const CaptureFrontEnd& capture() const noexcept { return capture_; }
     [[nodiscard]] std::uint64_t token() const noexcept { return token_; }
@@ -129,12 +143,14 @@ private:
     bool dirty_ = true;        // force a new token on the next call
     std::uint64_t serial_ = 0;
     std::uint64_t token_ = 0;  // last published desired token
+    std::uint64_t transport_word_ = 0;  // last stored transport_state
 };
 
 // ---- template implementation ------------------------------------------------------------
 
 template <typename T>
-BlockOutcome SenderCallback::process(const BlockIO<T>& io, const BlockParams& params, HostMode mode) noexcept {
+BlockOutcome SenderCallback::process(const BlockIO<T>& io, const BlockParams& params, HostMode mode,
+                                     TransportIn transport) noexcept {
     BlockOutcome r{};
     bump(shared_.calls);
     switch (mode) {
@@ -169,6 +185,23 @@ BlockOutcome SenderCallback::process(const BlockIO<T>& io, const BlockParams& pa
     // 3. Token for this call (mode is inspected on every call).
     publish_token(mode);
     r.token = token_;
+
+    // 3b. Transport (docs/12): realtime calls with a route selected only. Prefetch and offline
+    // leave the words unchanged; the receiver treats those run modes as unknown anyway. The QPC
+    // sample is the call's single clock sample and doubles as the capture stamp below.
+    std::uint64_t qpc = 0;
+    bool have_qpc = false;
+    if (mode == HostMode::realtime && route_ != 0) {
+        qpc = now_();
+        have_qpc = true;
+        const std::uint64_t flags = wire::make_transport_word(transport.known, transport.playing, 0);
+        shared_.transport_qpc.store(qpc, std::memory_order_release);
+        if ((transport_word_ & wire::kTransportFlagMask) != flags) {
+            transport_word_ = wire::make_transport_word(transport.known, transport.playing,
+                                                        wire::transport_count_of(transport_word_) + 1);
+            shared_.transport_state.store(transport_word_, std::memory_order_release);
+        }
+    }
     if (io.frames <= 0) return r;
     if (r.suppressed) {
         bump(shared_.suppressed_blocks);
@@ -179,7 +212,7 @@ BlockOutcome SenderCallback::process(const BlockIO<T>& io, const BlockParams& pa
 
     // 4. Capture: one clock sample, whole callback or nothing.
     r.attempted_capture = true;
-    const CaptureStamp stamp{token_, revision_, now_()};
+    const CaptureStamp stamp{token_, revision_, have_qpc ? qpc : now_()};
     r.capture = capture_.capture(io.in, io.frames, stamp);
     return r;
 }

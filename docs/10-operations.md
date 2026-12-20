@@ -27,6 +27,12 @@ Route mono instruments through an appropriate stereo group for v1. A master plus
 
 Make a test recording with a visible and audible event. Define Δ = audio onset − picture onset. A negative Δ means audio is early. Delay that audio source in OBS Advanced Audio Properties by about |Δ| ms and retest. A positive Δ means picture is early. Delay the video path with an appropriate OBS video delay filter if needed. Record the before/after values and any remaining drift. The measured result includes camera and DAW processing. Do not simply enter the receiver's 40 ms target as a sync offset.
 
+## Recording with the Cubase transport (M8, optional)
+
+Install the separate `patient-zero-follow` module next to `patient-zero-obs` (same matched release), restart OBS, open the Patient Zero source's properties and tick **Start and stop OBS recording with the Cubase transport**. The box is greyed out, with a hint, while the companion is missing. Exactly one source in Program may have it on; with two, nothing happens and the OBS log says so. Cubase Play or Record starts an OBS recording with OBS's own output settings; Stop ends it after 1.5 s. A recording you start or stop yourself is never stopped or restarted against you (a restart waits until Cubase has stopped once). If the transport becomes unknown (plug-in suspended, project closed) a take started by the companion is kept for up to 60 s, then stopped. The companion never streams.
+
+**Real-time export looks like playback and starts a recording.** Offline export does not. Untick the box (or select Off) before a real-time export you do not want recorded. OBS needs a moment to start its encoder; use Cubase pre-roll if the first beat is missing from the file. Each start and stop appears in the OBS log as a `[patient-zero-follow] follow: ...` line.
+
 ## Symptom → diagnostic → correction
 
 | Symptom | First check | Next action |

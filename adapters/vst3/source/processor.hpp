@@ -15,6 +15,8 @@ class SenderWorker;
 
 namespace patientzero {
 
+// IProcessContextRequirements comes from AudioEffect; the constructor asks for the transport state
+// only (M8, docs/12).
 class Processor final : public Steinberg::Vst::AudioEffect, public Steinberg::Vst::IPrefetchableSupport {
 public:
     Processor();
@@ -54,7 +56,7 @@ public:
 private:
     template <typename T>
     Steinberg::tresult process_typed(Steinberg::Vst::ProcessData& data, const sb::send::BlockParams& params,
-                                     sb::send::HostMode mode);
+                                     sb::send::HostMode mode, sb::send::TransportIn transport);
 
     // Settings live for the whole instance (state can be restored before setup).
     sb::send::SenderShared shared_;

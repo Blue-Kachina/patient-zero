@@ -1,8 +1,8 @@
-# 12 · Transport follow (accepted, not implemented)
+# 12 · Transport follow (implemented, not qualified)
 
 [Decision R6](01-product.md#decision-log--revisions) / [IPC](03-protocol.md) / [Sender](04-vst3.md) / [OBS source](05-obs.md)
 
-**Status: accepted design (R6, 2026-12-20), not built.** It describes protocol 1.1 and an optional OBS companion module that start and stop an OBS recording with the Cubase transport. Per CLAUDE.md, no work starts before the M7 capture path is qualified unless the owner says otherwise (as with R4). R6 amends the "automatic recording" rule in [01 · Future changes](01-product.md#future-changes).
+**Status: implemented 2026-12-20 (Session 20), host trials pending.** Core state machine, protocol 1.1, sender, receiver, source proc/setting and the companion DLL are built and covered by the tests below; the isolated OBS trial and the owner's Cubase trial have not run. It describes protocol 1.1 and an optional OBS companion module that start and stop an OBS recording with the Cubase transport. Per CLAUDE.md, no work starts before the M7 capture path is qualified unless the owner says otherwise (as with R4). R6 amends the "automatic recording" rule in [01 · Future changes](01-product.md#future-changes).
 
 ## The user's case
 
@@ -78,7 +78,9 @@ A separate DLL, installed only by users who want it. It is the "separate opt-in 
 | Frontend events (UI thread) | `RECORDING_STARTED`: owned if a start request is pending, otherwise not owned (the user started it). `RECORDING_STOPPED`: clear ownership. `EXIT`: stop acting. Results go into atomics read by the tick. |
 | `obs_module_unload` | Remove callbacks, release weak references. No queued task may outlive the module (wait for the UI queue via a final synchronous no-op task from the unload path, if unload is not already on the UI thread; verify against the pinned libobs). |
 
-**Controlling source.** Exactly one source with `follow_transport` on that is also active (in Program) controls recording. If two or more qualify, the companion does nothing and logs once that only one source may follow the transport (fail closed, as with duplicate senders). A source that is not active has released its route, so its transport is unknown.
+**Controlling source.** Exactly one source with `follow_transport` on that is also active (in Program) controls recording. If two or more qualify, the companion does nothing and logs once that only one source may follow the transport (fail closed, as with duplicate senders). A source that is not active has released its route, so its transport is unknown. As built: when following sources exist but none is active (a scene switch mid-take), the companion treats the transport as unknown, so an owned take is held and stops after `unknown_timeout`. With no following source at all, ownership is dropped and the running recording is left alone.
+
+**As built, beyond the table.** A start or stop that OBS does not confirm within 10 s clears the pending request: an unconfirmed start blocks restarts until Cubase is seen stopped (no retry storm), an unconfirmed stop may be requested again by the hold logic. Any recording stop that the companion did not request blocks restarts until Cubase is seen stopped. A recording already running when the companion loads is not owned. A play edge seen only through the count needs an increment of at least two while stopped, so a single unknown → stopped change is not a take.
 
 **Log lines** go through `obs_log` from the tick (as the source does from `video_tick`). They are plain text with no project names or paths: "follow: start requested (Cubase playing)", "follow: stop requested (Cubase stopped for 1.5 s)", "follow: holding — transport unknown" and so on.
 

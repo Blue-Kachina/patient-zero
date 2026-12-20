@@ -29,7 +29,9 @@ bool oracle_accepts(const std::vector<std::byte>& b, std::size_t size) {
     if (size != 1069056) return false;
     static const char magic[8] = {'S', 'B', 'P', 'C', 'M', '0', '0', '1'};
     if (std::memcmp(b.data(), magic, 8) != 0) return false;
-    if (raw<std::uint16_t>(b, 8) != 1 || raw<std::uint16_t>(b, 10) != 0) return false;
+    // Major 1, minor 0 or 1 (SBIPC 1.1, docs/12 / R6). The transport words are advisory: the
+    // snapshot decoder never rejects on them.
+    if (raw<std::uint16_t>(b, 8) != 1 || raw<std::uint16_t>(b, 10) > 1) return false;
     if (raw<std::uint32_t>(b, 12) != 4096 || raw<std::uint32_t>(b, 16) != 4160 || raw<std::uint32_t>(b, 20) != 256)
         return false;
     if (raw<std::uint16_t>(b, 28) != 2 || raw<std::uint16_t>(b, 30) != 1) return false;
@@ -97,7 +99,9 @@ SB_TEST(targeted_malformed_inputs) {
         const auto got = inspect_snapshot(b, 1, kFreq);
         SB_CHECK_MSG(got == expect, std::string("offset ") + std::to_string(off) + " got " + to_string(got));
     };
-    check(off::minor, 2, 1, SnapshotResult::format);           // unknown minor
+    check(off::minor, 2, 1, SnapshotResult::ok);               // 1.1 (R6)
+    check(off::minor, 2, 2, SnapshotResult::format);           // unknown minor
+    check(off::transport, 8, 0xFF, SnapshotResult::ok);        // malformed transport never rejects
     check(off::major, 2, 0, SnapshotResult::format);
     check(off::stride, 4, 4096, SnapshotResult::format);
     check(off::channels, 2, 1, SnapshotResult::format);

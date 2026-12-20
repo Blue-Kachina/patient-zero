@@ -229,12 +229,14 @@ SB_TEST(sender_callback_process_makes_no_allocations) {
         if (i % 101 == 0) bp.bypass = {&many, many.n, &FixedPoints::get};  // overflow + toggles
         const std::int32_t n = sizes[i % std::size(sizes)];
         const send::HostMode m = modes[(i / 50) % std::size(modes)];
+        // M8: the host transport toggles play/stop/no-context under the same audit.
+        const send::TransportIn tr{(i % 13) != 0, ((i / 11) & 1) != 0};
         if ((i / 7) & 1) {
             send::BlockIO<double> io{n, {din, 2, 0, true}, {dout, 2, 0, true}, true};
-            (void)cb.process(io, bp, m);
+            (void)cb.process(io, bp, m, tr);
         } else {
             send::BlockIO<float> io{n, {fin, 2, 0, true}, {fout, 2, 0, true}, true};
-            (void)cb.process(io, bp, m);
+            (void)cb.process(io, bp, m, tr);
         }
         if (i % 1000 == 999) shared.restore(static_cast<std::uint8_t>(1 + i % 8), false);
     };
@@ -258,4 +260,5 @@ SB_TEST(sender_callback_process_makes_no_allocations) {
     SB_CHECK_EQ(g_frees.load(), 0ull);
     SB_CHECK(cb.capture().frames_captured() > 0);
     SB_CHECK(shared.suppressed_blocks.load() > 0);
+    SB_CHECK(wire::transport_count_of(shared.transport_state.load()) > 100);  // transport exercised
 }

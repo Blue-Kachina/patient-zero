@@ -73,6 +73,9 @@ struct SenderWorker::Impl {
     std::uint64_t current_token = 0;
     std::uint64_t last_hb = 0;
     std::uint64_t rt_drop_seen = 0;   // callback drop total already forwarded (or baselined)
+    // Transport copy (docs/12): the header count starts at 0 per generation.
+    std::uint64_t transport_base = 0;          // callback transition count at generation start
+    std::uint64_t transport_written = 0, transport_qpc_written = 0;
 
     [[nodiscard]] std::uint64_t callback_drops() const noexcept {
         return capture.frames_dropped_full() + capture.frames_dropped_bound() + capture.frames_dropped_invalid();
@@ -168,6 +171,8 @@ struct SenderWorker::Impl {
         run_word = first_run;
         current_token = 0;
         rt_drop_seen = callback_drops();  // counters describe this generation
+        transport_base = wire::transport_count_of(shared.transport_state.load(std::memory_order_acquire));
+        transport_written = transport_qpc_written = 0;  // fresh mapping bytes are zero
         last_hb = now;
         mode_now.store(static_cast<std::uint8_t>(wire::RunMode::waiting), std::memory_order_relaxed);
         set_status(TxStatus::connected_waiting);  // prepared before the first callback
@@ -185,6 +190,21 @@ struct SenderWorker::Impl {
         runs.add();
         mode_now.store(static_cast<std::uint8_t>(mode), std::memory_order_relaxed);
         set_status(mode == wire::RunMode::eligible ? TxStatus::publishing : TxStatus::connected_waiting);
+    }
+
+    // Copies the callback's transport atomics into header 88/96 (interlocked) when they change.
+    void copy_transport() noexcept {
+        const std::uint64_t st = shared.transport_state.load(std::memory_order_acquire);
+        const std::uint64_t q = shared.transport_qpc.load(std::memory_order_acquire);
+        const std::uint64_t count = wire::transport_count_of(st);
+        const std::uint64_t flags = st & wire::kTransportFlagMask;
+        const std::uint64_t word = wire::make_transport_word((flags & wire::kTransportKnown) != 0,
+                                                             (flags & wire::kTransportPlaying) != 0,
+                                                             count >= transport_base ? count - transport_base : 0);
+        if (word == transport_written && q == transport_qpc_written) return;
+        ep->set_transport(word, q);
+        transport_written = word;
+        transport_qpc_written = q;
     }
 
     void drain(std::uint64_t now, std::uint64_t freq) noexcept {
@@ -260,6 +280,7 @@ struct SenderWorker::Impl {
                     ep->heartbeat(now);
                     last_hb = now;
                 }
+                copy_transport();
                 const std::uint64_t drops = callback_drops();
                 if (drops > rt_drop_seen) {
                     writer->add_counter(wire::off::rt_drops, drops - rt_drop_seen);

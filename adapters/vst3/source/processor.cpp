@@ -10,6 +10,7 @@
 
 #include "ids.hpp"
 #include "pluginterfaces/base/ibstream.h"
+#include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
 #include "sb/state.hpp"
 
@@ -50,6 +51,8 @@ std::wstring report_path() {
 
 Processor::Processor() {
     setControllerClass(kControllerUID);
+    // M8 (docs/12): AudioEffect answers IProcessContextRequirements from this field.
+    processContextRequirements.needTransportState();
     // Non-sensitive instance token for diagnostic lines: QPC mixed with the PID (splitmix64).
     LARGE_INTEGER q{};
     ::QueryPerformanceCounter(&q);
@@ -163,7 +166,8 @@ tresult PLUGIN_API Processor::getPrefetchableSupport(PrefetchableSupport& prefet
 }
 
 template <typename T>
-tresult Processor::process_typed(ProcessData& data, const sb::send::BlockParams& params, sb::send::HostMode mode) {
+tresult Processor::process_typed(ProcessData& data, const sb::send::BlockParams& params, sb::send::HostMode mode,
+                                 sb::send::TransportIn transport) {
     sb::send::BlockIO<T> io;
     io.frames = data.numSamples;
     const auto pick = [](AudioBusBuffers& b) -> T** {
@@ -197,7 +201,7 @@ tresult Processor::process_typed(ProcessData& data, const sb::send::BlockParams&
         }
         return p == sb::PassStatus::malformed ? kInvalidArgument : kResultOk;
     }
-    const sb::send::BlockOutcome o = callback_->process(io, params, mode);
+    const sb::send::BlockOutcome o = callback_->process(io, params, mode, transport);
     if ((o.pass == sb::PassStatus::ok || o.pass == sb::PassStatus::input_missing) && data.outputs) {
         data.outputs[0].silenceFlags = o.out_silence;
     }
@@ -226,10 +230,16 @@ tresult PLUGIN_API Processor::process(ProcessData& data) {
         case kOffline: mode = sb::send::HostMode::offline; break;
         default: break;
     }
+    // Transport (M8, docs/12): one read of host-provided memory. Never gates publication.
+    sb::send::TransportIn transport;
+    if (const ProcessContext* ctx = data.processContext) {
+        transport.known = true;
+        transport.playing = (ctx->state & ProcessContext::kPlaying) != 0;
+    }
     // A missing callback is handled inside process_typed: the monitor path never depends on it.
     tresult r = kInvalidArgument;
-    if (data.symbolicSampleSize == kSample64) r = process_typed<double>(data, params, mode);
-    else if (data.symbolicSampleSize == kSample32) r = process_typed<float>(data, params, mode);
+    if (data.symbolicSampleSize == kSample64) r = process_typed<double>(data, params, mode, transport);
+    else if (data.symbolicSampleSize == kSample32) r = process_typed<float>(data, params, mode, transport);
     // Forward a changed worker status to the read-only Status parameter: one relaxed atomic load
     // and the documented output parameter queue, at most one point per block.
     if (IParameterChanges* out = data.outputParameterChanges) {

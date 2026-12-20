@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// SBIPC 1.0 byte contract (docs/03-protocol.md). Normative offsets live here only.
+// SBIPC 1.1 byte contract (docs/03-protocol.md, docs/12 "Protocol 1.1"). Normative offsets live
+// here only. Readers accept minor 0 and 1; writers write minor 1 (transport words at 88 and 96).
 // Portable: decodes/encodes plain byte spans. The live mapping's atomic words are
 // accessed through a WordAccess policy (see wire_ring.hpp); this file never assumes one.
 #pragma once
@@ -14,7 +15,9 @@
 namespace sb::wire {
 
 inline constexpr std::uint16_t kMajor = 1;
-inline constexpr std::uint16_t kMinor = 0;
+inline constexpr std::uint16_t kMinor = 1;        // written by this revision's writers
+inline constexpr std::uint16_t kMinMinor = 0;     // oldest minor a reader accepts (1.0: no transport)
+static_assert(kMinMinor == 0, "decode_header checks only the upper bound");
 inline constexpr std::size_t kHeaderBytes = 4096;
 inline constexpr std::size_t kRecordStride = 4160;
 inline constexpr std::size_t kCapacity = 256;
@@ -35,7 +38,8 @@ namespace off {
 inline constexpr std::size_t magic = 0, major = 8, minor = 10, header_bytes = 12, stride = 16,
                              capacity = 20, rate_hz = 24, channels = 28, encoding = 30, route = 32,
                              pid = 36, generation = 40, qpc_freq = 56, lifecycle = 64,
-                             heartbeat = 72, run = 80, write_cursor = 128, read_cursor = 192,
+                             heartbeat = 72, run = 80, transport = 88, transport_qpc = 96,
+                             write_cursor = 128, read_cursor = 192,
                              rt_drops = 256, ipc_drops = 264, stale_drops = 272;
 }  // namespace off
 // Record field offsets relative to the record start.
@@ -45,9 +49,9 @@ inline constexpr std::size_t sequence = 0, run = 8, first_frame = 16, qpc = 24, 
 }  // namespace roff
 
 // Every mutable header word: all are 8-aligned and 8 wide.
-inline constexpr std::array<std::size_t, 8> kMutableWords = {
-    off::lifecycle, off::heartbeat,  off::run,       off::write_cursor,
-    off::read_cursor, off::rt_drops, off::ipc_drops, off::stale_drops};
+inline constexpr std::array<std::size_t, 10> kMutableWords = {
+    off::lifecycle,   off::heartbeat, off::run,       off::transport,  off::transport_qpc,
+    off::write_cursor, off::read_cursor, off::rt_drops, off::ipc_drops, off::stale_drops};
 
 enum class Lifecycle : std::uint64_t { initializing = 0, ready = 1, closing = 2 };
 
@@ -65,6 +69,28 @@ inline constexpr std::uint64_t kRunIdMask = (std::uint64_t{1} << 56) - 1;
 [[nodiscard]] constexpr bool run_word_valid(std::uint64_t word) noexcept {
     return run_id_of(word) != 0 && run_mode_of(word) <= kMaxRunMode;
 }
+
+// ---- Transport word (1.1, offset 88; docs/12) ----------------------------------------------
+// bit 0 known, bit 1 playing, bits 2-7 zero, bits 8-63 a 56-bit transition count that starts at 0
+// per generation. Advisory only: a bad word yields "unknown" and never costs audio.
+inline constexpr std::uint64_t kTransportKnown = 1, kTransportPlaying = 2, kTransportFlagMask = 0xFF;
+inline constexpr std::uint64_t kTransportCountMask = (std::uint64_t{1} << 56) - 1;
+
+[[nodiscard]] constexpr std::uint64_t make_transport_word(bool known, bool playing, std::uint64_t count) noexcept {
+    return ((count & kTransportCountMask) << 8) | (known ? kTransportKnown : 0) |
+           (known && playing ? kTransportPlaying : 0);
+}
+[[nodiscard]] constexpr std::uint64_t transport_count_of(std::uint64_t word) noexcept { return word >> 8; }
+
+enum class TransportWord : std::uint8_t { unknown, stopped, playing, malformed };
+[[nodiscard]] constexpr TransportWord classify_transport_word(std::uint64_t word) noexcept {
+    const std::uint64_t flags = word & kTransportFlagMask;
+    if (flags & ~(kTransportKnown | kTransportPlaying)) return TransportWord::malformed;  // bits 2-7
+    if ((flags & kTransportPlaying) && !(flags & kTransportKnown)) return TransportWord::malformed;
+    if (!(flags & kTransportKnown)) return TransportWord::unknown;
+    return (flags & kTransportPlaying) ? TransportWord::playing : TransportWord::stopped;
+}
+[[nodiscard]] const char* to_string(TransportWord t) noexcept;
 
 [[nodiscard]] constexpr std::size_t record_offset(std::uint64_t sequence) noexcept {
     return kHeaderBytes + static_cast<std::size_t>(sequence % kCapacity) * kRecordStride;
@@ -87,6 +113,8 @@ struct HeaderMetadata {
     std::uint32_t pid = 0;
     std::array<std::byte, 16> generation{};
     std::uint64_t qpc_freq = 0;
+    // Last, so positional initializers of the 1.0 fields keep their meaning.
+    std::uint16_t minor = kMinor;  // decoded: 0 or 1. 0 means the transport words are not written.
 };
 
 enum class HeaderStatus {
@@ -101,6 +129,7 @@ enum class HeaderStatus {
                                          std::uint64_t local_qpc_freq, HeaderMetadata& out) noexcept;
 
 // Writes the immutable header fields into a zero-initialized mapping. Mutable words untouched.
+// Writes md.minor (kMinor for live writers; 0 only to reproduce 1.0 fixtures).
 [[nodiscard]] bool encode_header(MutBytes map, const HeaderMetadata& md) noexcept;
 
 // --- Records -----------------------------------------------------------------
@@ -157,5 +186,9 @@ struct SnapshotRecordVisitor {
 [[nodiscard]] SnapshotResult inspect_snapshot(ConstBytes map, std::uint32_t expected_route,
                                               std::uint64_t local_qpc_freq,
                                               SnapshotRecordVisitor visitor = {}) noexcept;
+
+// Transport of a snapshot whose header decodes: a 1.0 header reads as unknown (its reserved bytes
+// are ignored), a 1.1 header by classify_transport_word. Matches protocol_vectors.py::transport.
+[[nodiscard]] TransportWord snapshot_transport(ConstBytes map) noexcept;
 
 }  // namespace sb::wire

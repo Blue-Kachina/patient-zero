@@ -191,6 +191,8 @@ public:
     [[nodiscard]] const wire::HeaderMetadata& metadata() const noexcept { return md_; }
     void heartbeat(std::uint64_t now) noexcept;
     void set_run(std::uint64_t run_word) noexcept;
+    // 1.1 transport words (docs/12): interlocked stores at 88 (word) and 96 (QPC).
+    void set_transport(std::uint64_t word, std::uint64_t qpc) noexcept;
     // Publish closing first, then unmap, close the mapping. Keeps the lease.
     void retire() noexcept;
     void release_lease() noexcept { lease_.release(); }

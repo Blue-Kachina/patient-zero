@@ -7,6 +7,7 @@ add_library(sb-core STATIC
     src/playout.cpp
     src/drift.cpp
     src/sender.cpp
+    src/transport_follow.cpp
     include/sb/bytes.hpp
     include/sb/clock.hpp
     include/sb/drift.hpp
@@ -17,6 +18,7 @@ add_library(sb-core STATIC
     include/sb/signals.hpp
     include/sb/spsc_queue.hpp
     include/sb/state.hpp
+    include/sb/transport_follow.hpp
     include/sb/wire_ring.hpp)
 add_library(PatientZero::core ALIAS sb-core)
 target_include_directories(sb-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")

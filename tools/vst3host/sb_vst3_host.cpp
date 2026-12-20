@@ -45,6 +45,7 @@
 #include "pluginterfaces/vst/ivstcomponent.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "pluginterfaces/vst/ivstprefetchablesupport.h"
+#include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "public.sdk/source/common/memorystream.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "public.sdk/source/vst/hosting/module.h"
@@ -161,6 +162,7 @@ struct Instance {
     IPtr<IEditController> ctrl;
     FUnknownPtr<IAudioProcessor> proc;
     HostProcessData data;
+    ProcessContext context{};  // attached only with --transport (M8)
     ParameterChanges changes{8};
     ParameterChanges out_changes{4};  // processor -> host (read-only Status, M6)
     int status_last = -1;
@@ -359,6 +361,10 @@ void contract_checks(Instance& in, Checks& c) {
     PrefetchableSupport ps = kIsYetPrefetchable;
     c.check(pf && pf->getPrefetchableSupport(ps) == kResultOk && ps == kIsNeverPrefetchable,
             "IPrefetchableSupport -> kIsNeverPrefetchable");
+    // M8 (docs/12): the processor asks for the transport state only.
+    FUnknownPtr<IProcessContextRequirements> pcr(in.comp);
+    c.check(pcr && pcr->getProcessContextRequirements() == IProcessContextRequirements::kNeedTransportState,
+            "IProcessContextRequirements -> kNeedTransportState");
     c.check(in.proc->canProcessSampleSize(kSample32) == kResultTrue && in.proc->canProcessSampleSize(kSample64) == kResultTrue,
             "accepts kSample32 and kSample64");
     SpeakerArrangement mono = SpeakerArr::kMono, st = SpeakerArr::kStereo, s51 = SpeakerArr::k51;
@@ -597,6 +603,8 @@ int main(int argc, char** argv) {
         actions.push_back(act);
     }
     const bool checks = a.flag("--checks");
+    sbtool::TransportSchedule transport;  // M8: scripted ProcessContext kPlaying
+    if (a.value("--transport", s) && !transport.parse(s)) return usage("bad --transport (play@2s,stop@6s,none@7s)");
     std::string editor_snapshot;  // with --checks: write editor-large.bmp and editor-compact.bmp here
     (void)a.value("--editor-snapshot", editor_snapshot);
     g_no_output_params = a.flag("--no-output-params");  // A/B: a host that ignores output parameters
@@ -777,6 +785,16 @@ int main(int argc, char** argv) {
         if (processing) {
             mode_calls[mode == kRealtime ? "realtime" : mode == kPrefetch ? "prefetch" : "offline"] +=
                 static_cast<std::uint64_t>(n);
+            if (!transport.empty()) {
+                bool known = false, playing = false;
+                transport.at(static_cast<double>(frame) / rate, known, playing);
+                for (auto& x : ins) {
+                    x->context.state = playing ? ProcessContext::kPlaying : 0;
+                    x->context.sampleRate = rate;
+                    x->context.projectTimeSamples = static_cast<TSamples>(frame);
+                    x->data.processContext = known ? &x->context : nullptr;
+                }
+            }
             for (auto& x : ins) {
                 const double g = x.get() == ins[0].get() ? gain : 1.0;
                 if (sample_size == 64) (void)run_block<double>(*x, n, frame, rate, g, silent && x.get() == ins[0].get(), mode);

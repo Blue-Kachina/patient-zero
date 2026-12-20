@@ -51,6 +51,7 @@ struct Sender {
         c.report_path = std::move(report);
         worker = std::make_unique<SenderWorker>(shared, queue, cb.capture(), c);
     }
+    send::TransportIn tr{};
     send::BlockOutcome block(std::int32_t frames, send::HostMode m = send::HostMode::realtime) {
         for (std::int32_t i = 0; i < frames; ++i) {
             const auto v = static_cast<float>((n + static_cast<std::uint64_t>(i)) & 0xFFFFFF);
@@ -63,7 +64,7 @@ struct Sender {
         io.frames = frames;
         io.in = BusView<const float>{ch, 2, 0, true};
         io.out = BusView<float>{ch, 2, 0, true};  // in-place
-        return cb.process(io, {}, m);
+        return cb.process(io, {}, m, tr);
     }
 };
 
@@ -360,4 +361,46 @@ SB_TEST(stop_retires_mapping_releases_lease_and_writes_optional_report) {
     std::fclose(f);
     ::DeleteFileW(report.c_str());
     SB_CHECK(n > 0 && std::string(buf).find("\"event\":\"sender_report\"") != std::string::npos);
+}
+
+// M8 (docs/12): the worker copies the callback's transport into header 88/96 as protocol 1.1,
+// with the transition count starting at 0 for each generation.
+SB_TEST(worker_publishes_transport_words_per_generation) {
+    const auto t = tag(L"transport");
+    Sender s(t);
+    s.shared.restore(1, false);
+    SB_REQUIRE(s.worker->start());
+    s.cb.set_processing(true);
+    SB_CHECK(eventually([&] { return s.worker->snapshot().status == TxStatus::connected_waiting; }));
+    Reader rd(1, t);
+    SB_REQUIRE(rd.open() == Status::ok);
+    SB_CHECK_EQ(rd.ep.metadata().minor, wire::kMinor);
+    SB_CHECK_EQ(rd.ep.load(wire::off::transport), 0ull);  // nothing realtime yet: unknown
+
+    s.tr = {true, false};
+    (void)s.block(128);
+    SB_CHECK(eventually([&] { return rd.ep.load(wire::off::transport) == wire::make_transport_word(true, false, 1); }));
+    s.tr = {true, true};
+    (void)s.block(128);
+    SB_CHECK(eventually([&] { return rd.ep.load(wire::off::transport) == wire::make_transport_word(true, true, 2); }));
+    SB_CHECK(eventually([&] { return rd.ep.load(wire::off::transport_qpc) == s.shared.transport_qpc.load(); }));
+    // Offline calls leave the words alone; the run mode says offline.
+    s.tr = {true, false};
+    (void)s.block(128, send::HostMode::offline);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    SB_CHECK_EQ(rd.ep.load(wire::off::transport), wire::make_transport_word(true, true, 2));
+
+    // A new generation (route change) restarts the count at 0 with the current state.
+    rd.ep.close_view();
+    rd.ep.release_lease();
+    s.shared.restore(2, false);
+    (void)s.block(128);  // realtime, stopped: count 3 at the callback
+    Reader rd2(2, t);
+    SB_CHECK(eventually([&] { return rd2.open() == Status::ok; }));
+    (void)s.block(128);
+    SB_CHECK(eventually([&] {
+        const std::uint64_t w = rd2.ep.load(wire::off::transport);
+        return wire::classify_transport_word(w) == wire::TransportWord::stopped && wire::transport_count_of(w) <= 1;
+    }));
+    s.worker->stop();
 }

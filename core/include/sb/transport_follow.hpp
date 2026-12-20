@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: MIT
+// Transport follow (docs/12, decision R6). Pure logic: no OS calls, no allocation, no clocks of
+// its own. Two pieces:
+//
+//  * TransportReader: turns the 1.1 header words of an attached mapping into an advisory
+//    snapshot {state, count, age_ms}. Anything doubtful reads as unknown; it never detaches audio.
+//  * TransportFollow: the companion's per-tick state machine that decides whether to request an
+//    OBS recording start or stop. The adapter feeds it frontend events and executes its actions.
+#pragma once
+
+#include <cstdint>
+
+#include "sb/protocol.hpp"
+
+namespace sb::follow {
+
+enum class Transport : std::uint8_t { unknown = 0, stopped = 1, playing = 2 };
+[[nodiscard]] const char* to_string(Transport t) noexcept;
+
+struct TransportSnapshot {
+    Transport state = Transport::unknown;
+    std::uint64_t count = 0;    // transition count of the current generation (0 if never known)
+    std::uint32_t age_ms = 0;   // since the sender's last realtime process call (0 if unknown)
+};
+
+inline constexpr std::uint32_t kMaxTransportAgeMs = 250;
+
+// Reader side (OBS source worker). One per attachment: call reset() on every new attachment so a
+// count regression is judged within one generation only.
+class TransportReader {
+public:
+    struct Input {
+        bool attached = false;          // a ready, live view
+        std::uint16_t minor = 0;        // decoded header minor (0 = 1.0 writer, no transport)
+        std::uint64_t run_word = 0;     // header run word
+        std::uint64_t word = 0;         // header offset 88
+        std::uint64_t qpc = 0;          // header offset 96
+        std::uint64_t now_qpc = 0;      // sampled after the two loads
+        std::uint64_t qpc_freq = 0;
+    };
+
+    void reset() noexcept { have_count_ = false; last_count_ = 0; }
+    [[nodiscard]] TransportSnapshot update(const Input& in) noexcept;
+    [[nodiscard]] std::uint64_t malformed() const noexcept { return malformed_; }
+
+private:
+    bool have_count_ = false;
+    std::uint64_t last_count_ = 0;
+    std::uint64_t malformed_ = 0;  // diagnostic: words rejected as malformed
+};
+
+// ---- Companion state machine ---------------------------------------------------------------
+
+enum class Action : std::uint8_t { none, start, stop };
+
+enum class Reason : std::uint8_t {
+    none,
+    started_playing,     // start: Cubase is playing
+    started_short_take,  // start: play edge seen only through the transition count
+    stopped_hold,        // stop: Cubase stopped for stop_hold
+    stopped_unknown,     // stop: transport unknown for unknown_timeout
+    holding_unknown,     // no action: owned recording held while the transport is unknown
+    start_timed_out,     // no action: OBS never reported the requested start
+    stop_timed_out,      // no action: OBS never reported the requested stop; may retry
+    manual_stop,         // no action: a recording stopped that we did not stop; waits for Cubase stop
+    released,            // no action: following turned off or the source went away; ownership dropped
+    conflict,            // no action: two or more sources follow the transport
+};
+[[nodiscard]] const char* to_string(Reason r) noexcept;
+
+struct FollowSettings {
+    std::uint64_t stop_hold_ns = 1'500'000'000;
+    std::uint64_t unknown_timeout_ns = 60'000'000'000;
+    std::uint64_t min_take_ns = 0;
+    std::uint64_t request_timeout_ns = 10'000'000'000;  // start/stop never confirmed by OBS
+};
+
+enum class Control : std::uint8_t {
+    none,      // no source follows the transport
+    one,       // exactly one source follows: `snapshot` is its transport
+    conflict,  // two or more sources follow: do nothing (fail closed)
+};
+
+struct FollowInput {
+    std::uint64_t now_ns = 0;
+    Control control = Control::none;
+    TransportSnapshot snapshot{};
+};
+
+struct Decision {
+    Action action = Action::none;
+    Reason reason = Reason::none;  // nonzero when something worth one log line happened
+};
+
+class TransportFollow {
+public:
+    explicit TransportFollow(FollowSettings s = {}) noexcept : s_(s) {}
+
+    // Frontend events, applied by the adapter on the tick thread in the order OBS reported them.
+    void on_recording_started() noexcept;
+    void on_recording_stopped() noexcept;
+    // Initial state when the companion loads while a recording is already running (never owned).
+    void assume_recording(bool active) noexcept { recording_ = active; owned_ = false; }
+
+    [[nodiscard]] Decision tick(const FollowInput& in) noexcept;
+
+    [[nodiscard]] bool recording() const noexcept { return recording_; }
+    [[nodiscard]] bool owned() const noexcept { return owned_; }
+    [[nodiscard]] bool start_pending() const noexcept { return start_pending_; }
+    [[nodiscard]] bool stop_pending() const noexcept { return stop_pending_; }
+    [[nodiscard]] bool blocked() const noexcept { return blocked_until_stopped_; }
+
+private:
+    Decision request_start(std::uint64_t now, Reason why) noexcept;
+    Decision request_stop(std::uint64_t now, Reason why) noexcept;
+
+    FollowSettings s_;
+    // Event-driven state.
+    bool recording_ = false;
+    bool owned_ = false;
+    bool start_pending_ = false;
+    bool stop_pending_ = false;
+    bool blocked_until_stopped_ = false;  // no restart until Cubase has been seen stopped once
+    bool started_event_ = false;          // a start event awaits its first tick (take timing)
+    // Tick-driven state.
+    std::uint64_t pending_since_ = 0;
+    std::uint64_t take_start_ = 0;        // first tick after RECORDING_STARTED
+    std::uint64_t stopped_since_ = 0;
+    std::uint64_t unknown_since_ = 0;
+    bool in_stop_hold_ = false;
+    bool in_unknown_hold_ = false;
+    bool manual_note_ = false;            // report a manual stop on the next tick
+    bool hold_logged_ = false;
+    bool conflict_logged_ = false;
+    Transport last_state_ = Transport::unknown;
+    std::uint64_t last_count_ = 0;
+    Control last_control_ = Control::none;
+};
+
+}  // namespace sb::follow
