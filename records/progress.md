@@ -2,7 +2,7 @@
 
 [Start](../README.md) / [Milestones](../docs/08-delivery.md) / [Trial form](trial-template.md)
 
-**Next action** · M7 (soak, A/V calibration, installation, notices and rollback; see [08](../docs/08-delivery.md)). Cubase qualification of M3b/M4, M5's live-clock leg and M6's Cubase status display are deferred by the user (2026-12-19) and stay open, as do real system sleep and device hot-remove (T18 lab). First commands: `ctest --test-dir out/ipc -C RelWithDebInfo -LE long`, `ctest --preset core-win-x64-asan -E clock_harness`, `ctest --test-dir out/send -C Release`, `pwsh tools/scripts/Invoke-ObsM3aTrial.ps1`, `pwsh tools/scripts/Invoke-M4Trial.ps1`.
+**Next action** · M7 (soak, A/V calibration, installation, notices and rollback; see [08](../docs/08-delivery.md)). A first manual Cubase smoke pass passed (Session 11, user-operated, 2026-12-19). Still open: the measured Cubase drills (T09/T10 null test and callback timing, T11 recording with `audio_check.py`), a longer independent-clock run, real system sleep and device hot-remove (T18 lab), and an OBS trial of the Session 10 receiver changes. First commands: `ctest --test-dir out/ipc -C RelWithDebInfo -LE long`, `ctest --preset core-win-x64-asan -E clock_harness`, `ctest --test-dir out/send -C Release`, `pwsh tools/scripts/Invoke-ObsM3aTrial.ps1`, `pwsh tools/scripts/Invoke-M4Trial.ps1`.
 
 | Gate | Status | Required proof |
 |---|---|---|
@@ -11,10 +11,10 @@
 | M1 | PASS (portable unit level) | Core C++ unit tests and binary parity. T01–T04 green at unit level; cross-process parts of T04 belong to M2/T05 |
 | M2 | PASS (same-logon) · cross-logon T06 case NOT RUN | Two independent Windows processes exchanged verified samples: T05 accelerated (2,004 wraps) and 10 min real time; T06 and T07 matrices green. Different-logon-session case needs a second interactive account |
 | M3a | PASS (isolated portable OBS 33.0.3 and 33.1.0-beta1, synthetic publisher) · GUI-only parts of T12 NOT RUN | Native source and known publisher. T08 automated in-host: exact counter at the source, mute/tracks/filter effective, idle silence, recorded track 1 passes `audio_check.py`. T12 lifecycle via libobs API: 100 remove-during-output cycles, worst removal 906 µs. Studio Mode and transitions driven from the frontend UI were not exercised |
-| M3b | PASS (SDK harness) · Cubase qualification DEFERRED by user | Steinberg validator 47/0, `-l` 47/0, `-e` 537/0. SDK test host + independent `sb-consume`: bit-exact null test in every scenario, exact counter on the reader, post-fader −20 → −26.02 dBFS, prefetch/offline/stopped never published, bypass, duplicate, cross-thread restore, flush, reactivate. 21 contract checks. Callback trace written by the worker. Cubase not exercised |
-| M4 | PASS (harness: real VST3 in SDK host → real source in portable OBS 33.0.3 and 33.1.0-beta1) · Cubase leg DEFERRED | T11 drill twice per host (second after "reopen" of both sides): all 4 recordings pass `audio_check.py` (12/12 bursts, 0 ms spacing error, −20.0 dBFS, other tone ≤ −108 dBc). OBS closed during playback each take: monitor path bit-exact, no `process` call over 1 ms (max 199 µs) |
-| M5 | PASS (fake clock, real processes on one QPC, portable OBS 33.0.3 and 33.1.0-beta1) · real independent clocks (Cubase/ASIO vs OBS) NOT RUN | libsamplerate 0.2.2 SINC_MEDIUM, one persistent stereo state per source. T13: 60/60 cases with linear and with libsamplerate, worst last-30-s mean within 6.5 ppm of injected; negative control starves. T14 pauses/steps/±1000 ppm/1% loss/route swap. T15 44.1/48/96: gain error 0.0000 dB 50 Hz–15 kHz, no leakage, modulation residual −115 dB. T16 short events after suspension and with zero blocks. Process trials 150 s at 44.1/48/96 kHz: correction within 1.9 ppm of injected, levels within 0.002 dB, other tone −106 dBc. OBS: tones at all three sender rates, filter −5.999 dB, T08 and T11 recordings pass `audio_check.py`. Quiet-time rule revised (decision R1) |
-| M6 | PASS (engine level: real processes on one machine; portable OBS 33.0.3 and 33.1.0-beta1; SDK host) · Cubase status display, real system sleep, device hot-remove and audio-engine reset NOT RUN | T17 four simultaneous routes: own tones within 0.1 dB, every other route's tone ≤ −93.6 dBc. The duplicate sender is refused, a receiver hopping onto a held route sees BUSY without takeover, and a publisher removed and restarted is reattached. T18 receiver frozen 5 s resumes 5.06 s ahead (no old queued audio); both frozen, rate changes 48→44.1→96 kHz. Injected mapping errors are all visible and never replayed, and recover. A 97-change route storm passes under ASan. Idle CPU is flat (≈4 Mcycles/s from 5 s to 60 s of waiting). 48-frame fades on the converted path. Read-only sender Status parameter (R2) and an OBS diagnostics block |
+| M3b | PASS (SDK harness) · Cubase manual smoke PASS (Session 11, by ear) · measured T09/T10 in Cubase NOT RUN | Steinberg validator 47/0, `-l` 47/0, `-e` 537/0. SDK test host + independent `sb-consume`: bit-exact null test in every scenario, exact counter on the reader, post-fader −20 → −26.02 dBFS, prefetch/offline/stopped never published, bypass, duplicate, cross-thread restore, flush, reactivate. 21 contract checks. Callback trace written by the worker. Cubase not exercised |
+| M4 | PASS (harness: real VST3 in SDK host → real source in portable OBS 33.0.3 and 33.1.0-beta1) · Cubase → portable OBS live path PASS by ear (Session 11) · T11 recorded drill in Cubase NOT RUN | T11 drill twice per host (second after "reopen" of both sides): all 4 recordings pass `audio_check.py` (12/12 bursts, 0 ms spacing error, −20.0 dBFS, other tone ≤ −108 dBc). OBS closed during playback each take: monitor path bit-exact, no `process` call over 1 ms (max 199 µs) |
+| M5 | PASS (fake clock, real processes on one QPC, portable OBS 33.0.3 and 33.1.0-beta1) · real independent clocks: one ~6 min Cubase run settled to 0.0 ppm with zero faults (Session 11), too close to prove correction against a truly independent clock; longer run OPEN | libsamplerate 0.2.2 SINC_MEDIUM, one persistent stereo state per source. T13: 60/60 cases with linear and with libsamplerate, worst last-30-s mean within 6.5 ppm of injected; negative control starves. T14 pauses/steps/±1000 ppm/1% loss/route swap. T15 44.1/48/96: gain error 0.0000 dB 50 Hz–15 kHz, no leakage, modulation residual −115 dB. T16 short events after suspension and with zero blocks. Process trials 150 s at 44.1/48/96 kHz: correction within 1.9 ppm of injected, levels within 0.002 dB, other tone −106 dBc. OBS: tones at all three sender rates, filter −5.999 dB, T08 and T11 recordings pass `audio_check.py`. Quiet-time rule revised (decision R1) |
+| M6 | PASS (engine level: real processes on one machine; portable OBS 33.0.3 and 33.1.0-beta1; SDK host) · Cubase status and duplicate "Route in use" seen by the user (Session 11) · real system sleep, device hot-remove and audio-engine reset NOT RUN | T17 four simultaneous routes: own tones within 0.1 dB, every other route's tone ≤ −93.6 dBc. The duplicate sender is refused, a receiver hopping onto a held route sees BUSY without takeover, and a publisher removed and restarted is reattached. T18 receiver frozen 5 s resumes 5.06 s ahead (no old queued audio); both frozen, rate changes 48→44.1→96 kHz. Injected mapping errors are all visible and never replayed, and recover. A 97-change route storm passes under ASan. Idle CPU is flat (≈4 Mcycles/s from 5 s to 60 s of waiting). 48-frame fades on the converted path. Read-only sender Status parameter (R2) and an OBS diagnostics block |
 | M7 | NOT STARTED | Soak, A/V calibration, installation, notices and rollback |
 
 ### Reference baseline · 19 December 2026
@@ -577,6 +577,70 @@ Intended outcome: docs/08 M6. That covers A–H with route-change snapshots, exp
 - T06 cross-logon, OBS T12 GUI parts, T13 under ASan, CI.
 
 **Next.** M7 soak, A/V calibration, installation, notices and rollback.
+
+### Session 10 · 19 December 2026 · Review fixes (robustness, no interop change)
+
+**Commit.** None (working tree only). **Intended outcome.** Fix the defects found by a code review that break a rule or the spec. No wire, ID or state change, so no decision-log entry.
+
+#### Changes
+
+| Defect | Fix | Regression |
+|---|---|---|
+| Monitor path depended on capture state. With no `SenderCallback` (setupProcessing threw, or a host processed before setup), `process` returned `kNotInitialized` and left the host's output buffer stale | `process_typed` does identity pass-through when the callback is missing (bounded, same `sb::pass_through`). `setupProcessing` validates rate and block size before the base class stores the setup | `sb-vst3-host --checks`: "process without setupProcessing passes audio through bit-exact" and "setupProcessing rejects a non-finite rate". `m3b-basic` now requires ≥ 24 checks (was 22). Old code returned before touching the output, so the first check fails by construction (revert run not repeated) |
+| docs/03 "Run transition race" says to clear old conversion history on a run change. The receiver only restarted record continuity, so an eligible→eligible change (for example a same-value restore, which docs/04 says bumps the revision) spliced new-run input onto old converter history | `Playout::run_splice()` resets converter history only, keeping queued output, mode and controller, so there is no jump and no discarded attack. The receiver converts the old run's staged input first, then splices. Counted as `PlayoutStats::run_splices` / `RxSnapshot::run_splices` | `test_drift`: `run_splice_clears_converter_history_and_keeps_queued_audio`, `run_splice_on_the_raw_path_only_counts` |
+| `ReceiverEngine` could not restart: `stop()` set `stopping` and `start()` never cleared it, so the worker exited at once while `start()` returned true | `start()` clears `stopping` after creating the events | `test_receiver_log`: `receiver_engine_can_be_stopped_and_started_again`. **Verified as a reproducer**: with the fix removed it fails at the post-restart submission check |
+| Timer failures. The high-resolution timer flag is rejected before Windows 10 1803: the sender `Waiter` became invalid (capture silently off) and the receiver failed to start. If `SetWaitableTimer` failed, `Waiter::wait_ns` returned at once (busy spin) and the receiver waited a fixed 1 s | `create_wait_timer()` falls back to a regular waitable timer. Both waits fall back to a rounded-up millisecond timeout | `test_receiver_log`: `wait_timer_is_created`. The fallback branches are not exercised on this OS |
+
+Not changed, by spec: conflict latching (docs/02 "Conflict": latch until the user changes route) and the revision bump on a same-value restore (docs/04, asserted by `test_sender`). A suspected processor/controller route divergence after a restore race was withdrawn: the restore also reaches the controller through `setComponentState` on the same thread.
+
+#### Commands run (repo root) and outcomes
+
+| Command | Exit | Result |
+|---|---|---|
+| `cmake --build --preset core-win-x64`, `ctest --preset core-win-x64` | 0 | 20/20 |
+| `cmake --build --preset core-win-x64-asan`, `ctest --preset core-win-x64-asan -E clock_harness` | 0 | 18/18 |
+| `cmake --build --preset ipc-win-x64`, `ctest --test-dir out/ipc -C RelWithDebInfo -LE long` | 0 | 55/55 |
+| `cmake --build out/send --config Release`, `ctest --test-dir out/send -C Release` | 0 | 11/11 (validator, extensive validator, 9 M3b scenarios); `m3b-basic` contract checks 24 passed |
+
+Logs: `out/review-fix/` (not in Git). Not re-run: OBS portable trials, M4 drill, long-labelled ipc tests (T05 10 min), Cubase.
+
+**Next.** M7 as before. Re-run `pwsh tools/scripts/Invoke-ObsM3aTrial.ps1` and `pwsh tools/scripts/Invoke-M4Trial.ps1` before qualification, since the receiver changed.
+
+### Session 11 · 19 December 2026 · First manual Cubase pass (user-operated)
+
+**Commit.** None (record only; no code changed). **Intended outcome.** The first basic hands-on check of the real sender in Cubase 16 feeding the real source in isolated portable OBS 33.0.3. This is a manual smoke pass, not the T09–T11 drills.
+
+#### Provenance
+
+- **Operator.** The user. Every step in Cubase was done by hand, and the verdicts are by ear and eye. Claude did not drive Cubase.
+- **Sender.** `streambridge-send.vst3` built at 22:35, from commit `d295228` plus the uncommitted Session 10 review fixes. The user copied it by hand into the system VST3 folder; that copy is byte-identical to `out/send/VST3/Release` (SHA-256 prefix `7abcd685d61b001d`). No automated step wrote to a real plug-in folder.
+- **Cubase.** Cubase 16 16.0.5.174. Scratch project at 44.1 kHz. Insert position, ASIO device and buffer, and ASIO-Guard setting were not recorded.
+- **Receiver.** `streambridge-obs.dll` built at 21:30, from the M6 sources at commit `d295228`. It does **not** contain the Session 10 receiver changes (`run_splice`, restartable engine, timer fallback). SHA-256 prefix `f694d1e34ed4f48b`, in `out/m3a/host-obs-33.0.3` (portable), scene collection `SBM3a`, source "StreamBridge A".
+- **Sender trace.** No `SB_SEND_REPORT_DIR` trace was supplied, so no callback timing in Cubase was captured.
+
+#### Observations
+
+| Item | Result | Evidence |
+|---|---|---|
+| Connect and stream | LIVE at 44.1 kHz → 48 kHz with no transitions for about 5.5 min of continuous playback (22:51:53–22:57:34) | OBS log and the diagnostics block (two screenshots shown in chat; not kept) |
+| Diagnostics after about 1 min | correction +296 ppm, buffered 32 ms, pre-pop 42.3–57.2 ms, lateness p99 2.5 ms / max 7.4 ms, gaps 0, IPC drops 0, stale 0, starvations 0, overruns 0, reconnects 0, fades 0/0 | Screenshot 1 |
+| Diagnostics after a few minutes | correction −0.0 ppm, buffered 30 ms, pre-pop 40.0–57.2 ms, lateness p99 2.1 ms / max 7.4 ms, all fault counters 0 | Screenshot 2 |
+| OBS buffering | "adding 42 milliseconds of audio buffering" when the source was created. This is libobs's own buffering; it affects only the stream, not Cubase monitoring | OBS log |
+| Checklist (reported by the user as behaving correctly): monitoring unchanged, fader follows on the master, bypass silences OBS only, stop/start, close OBS during playback without a glitch in Cubase, duplicate track shows "Route in use", save/close/reopen restores route A, offline export sends nothing | PASS (operator judgement) | User report. In the OBS log for 22:58–23:04, MODE transitions (sender not eligible: stopped, bypassed or offline) and 6 reconnects (sender removed and re-added). Gaps 0 and starvations 0 in every logged transition. OBS was closed at 22:57:34 and on restart went straight to PRIME and was LIVE 33 ms later (22:58:05) |
+
+**Anomaly to watch (not a failure).** A P-only controller settling to |u| < 0.05 ppm implies that the interface clock and QPC agreed almost exactly during this run. Independent crystals usually differ by tens of ppm. Possible causes: the driver is locked to the system clock, or this is chance. Either way it is not yet evidence that drift correction against a real independent clock works. The +296 ppm reading matches the cold-start overshoot noted in Session 8.
+
+**Log note.** Transition lines are throttled to one per new state per 10 s, so successive lines do not always chain (for example "PRIME -> QUIET" followed by "PRIME -> LIVE").
+
+#### Not covered
+
+- T09/T10 measured checks in Cubase: null test, callback timing, prefetch/offline counters.
+- T11 recorded drill and `audio_check.py` with Cubase as the sender.
+- A longer live-clock run: the M5 independent-clock leg on a driver known to run on its own clock.
+- Sample-rate change and audio-engine reset from Cubase, ASIO-Guard variants, and the OBS 33.1.0 production scanner meeting the installed bundle.
+- The Session 10 receiver changes in OBS (the receiver dll predates them).
+
+**Next.** M7 as before. The sender in the system VST3 folder is a hand-installed test copy; to roll back, delete `streambridge-send.vst3` from that folder.
 
 ### Add an entry per implementation session
 

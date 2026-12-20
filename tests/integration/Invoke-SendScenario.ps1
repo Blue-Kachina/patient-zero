@@ -79,7 +79,7 @@ try {
             $hc = Wait-Exit $h 30; $cc = Wait-Exit $c 30
             $hs = Summary $h; $cs = Summary $c
             Assert-Host $hs $hc
-            Check ($hs.checks_failed -eq 0 -and $hs.checks_passed -ge 22) "contract checks $($hs.checks_passed) passed"
+            Check ($hs.checks_failed -eq 0 -and $hs.checks_passed -ge 24) "contract checks $($hs.checks_passed) passed"
             $sp = @(Get-Events $h | Where-Object event -eq 'status_param')
             Check ($sp.Count -eq 1 -and $sp[0].last -eq 'Sending' -and $sp[0].updates -le 6) "read-only Status reached the host and ended at Sending (seen $($sp[0].seen), $($sp[0].updates) updates)"
             Assert-Consumer $cs

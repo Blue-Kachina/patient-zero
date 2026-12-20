@@ -443,3 +443,60 @@ SB_TEST(m6_raw_transport_path_is_never_faded) {
     }
     SB_CHECK_EQ(p.stats().fade_outs + p.stats().fade_ins, 0ull);
 }
+
+// ---- Run transition (docs/03 "Run transition race": clear old conversion history) ----------
+
+namespace {
+struct CountingConverter final : Converter {
+    LinearConverter inner;
+    int resets = 0;
+    void reset() noexcept override {
+        ++resets;
+        inner.reset();
+    }
+    bool process(const float* in, std::uint32_t in_frames, float* out, std::uint32_t out_cap, double ratio,
+                 std::uint32_t& used, std::uint32_t& made) noexcept override {
+        return inner.process(in, in_frames, out, out_cap, ratio, used, made);
+    }
+    [[nodiscard]] const char* name() const noexcept override { return "counting"; }
+};
+}  // namespace
+
+SB_TEST(run_splice_clears_converter_history_and_keeps_queued_audio) {
+    // Reproducer: before the fix an eligible->eligible run change (e.g. a same-value restore on the
+    // sender) spliced new-run input onto the old run's converter history with no reset.
+    Playout p;
+    CountingConverter cc;
+    SB_REQUIRE(p.configure(&cc, 48000));
+    Out o;
+    std::uint64_t now = kTickNs;
+    stream_dc(p, now, 50, o);
+    SB_REQUIRE(p.mode() == PlayMode::streaming);
+    const std::uint32_t buffered = p.buffered();
+    const int resets = cc.resets;
+    const std::uint64_t breaks = p.stats().breaks, primes = p.stats().primes;
+    const double ppm = p.controller().correction_ppm();
+
+    p.run_splice();
+    SB_CHECK_EQ(cc.resets, resets + 1);           // history cleared
+    SB_CHECK_EQ(p.buffered(), buffered);          // queued audio kept (no jump, no re-prime)
+    SB_CHECK(p.mode() == PlayMode::streaming);
+    SB_CHECK_EQ(p.stats().breaks, breaks);        // not a discontinuity
+    SB_CHECK_EQ(p.stats().fade_outs, 0ull);
+    SB_CHECK(p.controller().correction_ppm() == ppm);
+    SB_CHECK_EQ(p.stats().run_splices, 1ull);
+
+    stream_dc(p, now, 20, o);  // the new run continues without re-priming
+    SB_CHECK(p.mode() == PlayMode::streaming);
+    SB_CHECK_EQ(p.stats().primes, primes);
+}
+
+SB_TEST(run_splice_on_the_raw_path_only_counts) {
+    Playout p;
+    SB_REQUIRE(p.configure(nullptr, 48000));
+    auto x = dc(960, 0.5f);
+    SB_CHECK(p.push(x.data(), 960, kTickNs));
+    p.run_splice();
+    SB_CHECK_EQ(p.buffered(), 960u);
+    SB_CHECK_EQ(p.stats().run_splices, 1ull);
+}

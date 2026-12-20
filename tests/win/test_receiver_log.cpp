@@ -95,3 +95,29 @@ SB_TEST(m6_transition_log_is_queued_throttled_and_never_written_by_the_worker) {
     SB_CHECK(!engine.pop_log_line(tiny, sizeof tiny));  // still empty
     engine.stop();
 }
+
+SB_TEST(receiver_engine_can_be_stopped_and_started_again) {
+    // Reproducer: stop() set `stopping` and start() never cleared it, so a restarted worker exited
+    // at once while start() still returned true (no submissions after the restart).
+    CountingSink sink;
+    ReceiverEngine engine(sink, {tag(L"restart"), nullptr});
+    SB_REQUIRE(engine.start());
+    engine.set_active(true);
+    SB_CHECK(eventually([&] { return sink.submissions.load() >= 5; }));
+    engine.stop();
+    SB_CHECK(engine.snapshot().status == RxStatus::inactive);
+    const std::uint64_t before = sink.submissions.load();
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    SB_CHECK_EQ(sink.submissions.load(), before);  // stopped means stopped
+
+    SB_REQUIRE(engine.start());
+    SB_CHECK(eventually([&] { return sink.submissions.load() >= before + 5; }));
+    SB_CHECK(engine.snapshot().active);
+    engine.stop();
+    engine.stop();  // idempotent
+}
+
+SB_TEST(wait_timer_is_created) {
+    UniqueHandle t(create_wait_timer());
+    SB_CHECK(t.get() != nullptr);
+}

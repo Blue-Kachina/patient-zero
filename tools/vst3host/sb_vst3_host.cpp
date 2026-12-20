@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
@@ -383,6 +384,39 @@ void contract_checks(Instance& in, Checks& c) {
     }
     c.check(absent, "inactive instance creates no mapping or writer lease (scan-inert)");
     c.check(in.set_state(0, false), "state reset to Off");
+    // Monitor path without capture state: before setupProcessing no sender callback exists, yet
+    // process must still copy the input bit-exactly over stale output (CLAUDE.md first rule).
+    {
+        constexpr int32 n = 64;
+        float l_in[n], r_in[n], l_out[n], r_out[n];
+        for (int32 i = 0; i < n; ++i) {
+            l_in[i] = 0.25f * static_cast<float>(i) - 3.0f;
+            r_in[i] = -0.125f * static_cast<float>(i) + 1.0f;
+            l_out[i] = r_out[i] = 12345.0f;  // stale garbage
+        }
+        float* ins[2] = {l_in, r_in};
+        float* outs[2] = {l_out, r_out};
+        AudioBusBuffers ib{}, ob{};
+        ib.numChannels = 2;
+        ib.channelBuffers32 = ins;
+        ob.numChannels = 2;
+        ob.channelBuffers32 = outs;
+        ProcessData d{};
+        d.processMode = kRealtime;
+        d.symbolicSampleSize = kSample32;
+        d.numSamples = n;
+        d.numInputs = 1;
+        d.numOutputs = 1;
+        d.inputs = &ib;
+        d.outputs = &ob;
+        in.comp->activateBus(kAudio, kInput, 0, true);
+        in.comp->activateBus(kAudio, kOutput, 0, true);
+        const tresult r = in.proc->process(d);
+        c.check(r == kResultOk && std::memcmp(l_in, l_out, sizeof l_in) == 0 && std::memcmp(r_in, r_out, sizeof r_in) == 0,
+                "process without setupProcessing passes audio through bit-exact (no capture state)");
+        ProcessSetup bad{kRealtime, kSample32, 512, std::numeric_limits<double>::quiet_NaN()};
+        c.check(in.proc->setupProcessing(bad) == kInvalidArgument, "setupProcessing rejects a non-finite rate");
+    }
 }
 
 }  // namespace

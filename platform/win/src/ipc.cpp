@@ -203,8 +203,17 @@ bool random_u64(std::uint64_t& out) noexcept {
 }
 
 // ---- waiter -----------------------------------------------------------------------------
+HANDLE create_wait_timer() noexcept {
+    if (HANDLE t = ::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)) {
+        return t;
+    }
+    // Older Windows rejects the high-resolution flag: a coarser timer still works (capture is
+    // never silently disabled for want of it).
+    return ::CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+}
+
 Waiter::Waiter() noexcept {
-    timer_.reset(::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
+    timer_.reset(create_wait_timer());
     stop_.reset(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
 }
 
@@ -214,7 +223,11 @@ bool Waiter::wait_ns(std::uint64_t ns) noexcept {
     LARGE_INTEGER due;
     const std::uint64_t hundreds = (ns + 99) / 100;  // ceiling division to 100 ns units
     due.QuadPart = -static_cast<LONGLONG>(hundreds > 0x7FFFFFFFFFFFull ? 0x7FFFFFFFFFFFull : hundreds);
-    if (!::SetWaitableTimer(timer_.get(), &due, 0, nullptr, nullptr, FALSE)) return !stop_requested();
+    if (!::SetWaitableTimer(timer_.get(), &due, 0, nullptr, nullptr, FALSE)) {
+        // Never spin: wait on the stop event with a millisecond timeout rounded up.
+        const std::uint64_t ms = (ns + 999'999) / 1'000'000;
+        return ::WaitForSingleObject(stop_.get(), ms > 0xFFFFFFFEull ? 0xFFFFFFFEu : static_cast<DWORD>(ms)) != WAIT_OBJECT_0;
+    }
     HANDLE hs[2] = {stop_.get(), timer_.get()};
     const DWORD w = ::WaitForMultipleObjects(2, hs, FALSE, INFINITE);
     return w != WAIT_OBJECT_0;

@@ -151,6 +151,10 @@ struct InterlockedWords {
 // Nonzero random 64-bit value from the system RNG; false on failure (fail closed).
 [[nodiscard]] bool random_u64(std::uint64_t& out) noexcept;
 
+// One-shot waitable timer: high resolution where the OS supports it (Windows 10 1803+), else a
+// regular timer. Returns nullptr only if neither can be created. The caller owns the handle.
+[[nodiscard]] HANDLE create_wait_timer() noexcept;
+
 // Interruptible high-resolution waits (docs/06 W6). No global timer changes, no spinning.
 class Waiter {
 public:

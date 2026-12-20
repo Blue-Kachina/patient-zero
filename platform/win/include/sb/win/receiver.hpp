@@ -79,6 +79,7 @@ struct RxSnapshot {
     // M6 diagnostics
     RxStatus last_error = RxStatus::inactive;  // last BUSY/FORMAT/VERSION/ACCESS/STALE/RATE seen (inactive = none)
     std::uint64_t fade_outs = 0, fade_ins = 0;
+    std::uint64_t run_splices = 0;  // eligible run changes that cleared converter history
     std::uint64_t logged_transitions = 0, suppressed_logs = 0;
 };
 

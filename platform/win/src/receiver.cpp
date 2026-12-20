@@ -100,6 +100,7 @@ struct ReceiverEngine::Impl {
         std::atomic<std::uint64_t> suspected_catch_up{0};
         std::atomic<std::uint8_t> last_error{0};
         std::atomic<std::uint64_t> fade_outs{0}, fade_ins{0}, logged_transitions{0}, suppressed_logs{0};
+        std::atomic<std::uint64_t> run_splices{0};
     } pub;
 
     // ---- worker-owned state ----
@@ -175,7 +176,15 @@ struct ReceiverEngine::Impl {
             const std::uint64_t ns = deadline_ns - now;
             LARGE_INTEGER due;
             due.QuadPart = -static_cast<LONGLONG>((ns + 99) / 100);  // ceiling, relative 100 ns
-            if (::SetWaitableTimer(timer.get(), &due, 0, nullptr, nullptr, FALSE)) n = 3;
+            if (::SetWaitableTimer(timer.get(), &due, 0, nullptr, nullptr, FALSE)) {
+                n = 3;
+            } else {
+                // No timer: fall back to a millisecond timeout rounded up, never a fixed 1 s wait
+                // that would turn every tick into a timing discontinuity.
+                const std::uint64_t ms = (ns + 999'999) / 1'000'000;
+                const DWORD w = ::WaitForMultipleObjects(2, hs, FALSE, ms > 1000 ? 1000 : static_cast<DWORD>(ms));
+                return w != WAIT_OBJECT_0 && !stopping.load();
+            }
         }
         const DWORD w = ::WaitForMultipleObjects(n, hs, FALSE, infinite ? INFINITE : 1000);
         return w != WAIT_OBJECT_0 && !stopping.load();
@@ -328,11 +337,22 @@ struct ReceiverEngine::Impl {
                 return any;
             }
             const std::uint64_t header_run = reader->load(wire::off::run);
+            const std::uint64_t run_changes = filter->stats().run_changes;
             const rx::Verdict v = filter->classify(h, header_run, qpc_now());
             if (v == rx::Verdict::fault) {
                 pub.faults.fetch_add(1, std::memory_order_relaxed);
                 disconnect(RxStatus::version, rx::kFaultRetryMs);
                 return any;
+            }
+            if (filter->stats().run_changes != run_changes && wire::run_mode_of(header_run) == 0) {
+                // docs/03 "Run transition race": the old run's staged input is converted with its
+                // own history, then that history is cleared before any new-run record.
+                if (staged > 0 && !playout.push(stage.data(), staged, sink.now_ns())) {
+                    skip_to_live();
+                    return any;
+                }
+                staged = 0;
+                playout.run_splice();
             }
             if (v != rx::Verdict::accept && v != rx::Verdict::accept_after_gap) continue;
             if (v == rx::Verdict::accept_after_gap) {
@@ -401,6 +421,7 @@ struct ReceiverEngine::Impl {
         pub.convert_faults.store(ps.convert_faults, std::memory_order_relaxed);
         pub.fade_outs.store(ps.fade_outs, std::memory_order_relaxed);
         pub.fade_ins.store(ps.fade_ins, std::memory_order_relaxed);
+        pub.run_splices.store(ps.run_splices, std::memory_order_relaxed);
 
         RxStatus s;
         if (!active) s = RxStatus::inactive;
@@ -535,8 +556,9 @@ bool ReceiverEngine::start() {
     if (m.started) return true;
     m.stop_ev.reset(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
     m.wake_ev.reset(::CreateEventW(nullptr, FALSE, FALSE, nullptr));
-    m.timer.reset(::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
+    m.timer.reset(create_wait_timer());
     if (!m.stop_ev || !m.wake_ev || !m.timer) return false;
+    m.stopping.store(false, std::memory_order_release);  // a stopped engine can be started again
     try {
         m.worker = std::thread([&m] { m.run(); });
     } catch (...) {
@@ -637,6 +659,7 @@ RxSnapshot ReceiverEngine::snapshot() const noexcept {
     s.last_error = static_cast<RxStatus>(p.last_error.load(std::memory_order_relaxed));
     s.fade_outs = p.fade_outs.load(std::memory_order_relaxed);
     s.fade_ins = p.fade_ins.load(std::memory_order_relaxed);
+    s.run_splices = p.run_splices.load(std::memory_order_relaxed);
     s.logged_transitions = p.logged_transitions.load(std::memory_order_relaxed);
     s.suppressed_logs = p.suppressed_logs.load(std::memory_order_relaxed);
     return s;

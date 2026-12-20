@@ -100,11 +100,12 @@ tresult PLUGIN_API Processor::canProcessSampleSize(int32 symbolicSampleSize) {
 
 tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) {
     if (active_) return kResultFalse;  // the SDK contract: only while inactive
-    const tresult r = AudioEffect::setupProcessing(setup);
-    if (r != kResultOk) return r;
+    // Validate before the base class stores the setup: a rejected setup changes nothing.
     if (!std::isfinite(setup.sampleRate) || setup.sampleRate <= 0.0 || setup.maxSamplesPerBlock <= 0) {
         return kInvalidArgument;
     }
+    const tresult r = AudioEffect::setupProcessing(setup);
+    if (r != kResultOk) return r;
     rate_ = setup.sampleRate;
     const auto bound = static_cast<std::uint32_t>(
         setup.maxSamplesPerBlock < static_cast<int32>(sb::kMaxCaptureFrames) ? setup.maxSamplesPerBlock
@@ -184,6 +185,18 @@ tresult Processor::process_typed(ProcessData& data, const sb::send::BlockParams&
     } else {
         io.has_out_bus = false;
     }
+    if (!callback_) {
+        // No capture state (setupProcessing failed or was skipped by the host): the monitor path
+        // still runs. Identity pass-through only; parameter queues and capture are ignored.
+        if (io.frames < 0) return kInvalidArgument;
+        if (io.frames == 0 || !io.has_out_bus) return kResultOk;
+        sb::BusView<T> out = io.out;
+        const sb::PassStatus p = sb::pass_through(io.in, out, io.frames);
+        if ((p == sb::PassStatus::ok || p == sb::PassStatus::input_missing) && data.outputs) {
+            data.outputs[0].silenceFlags = out.silence_flags;
+        }
+        return p == sb::PassStatus::malformed ? kInvalidArgument : kResultOk;
+    }
     const sb::send::BlockOutcome o = callback_->process(io, params, mode);
     if ((o.pass == sb::PassStatus::ok || o.pass == sb::PassStatus::input_missing) && data.outputs) {
         data.outputs[0].silenceFlags = o.out_silence;
@@ -213,7 +226,7 @@ tresult PLUGIN_API Processor::process(ProcessData& data) {
         case kOffline: mode = sb::send::HostMode::offline; break;
         default: break;
     }
-    if (!callback_) return kNotInitialized;
+    // A missing callback is handled inside process_typed: the monitor path never depends on it.
     tresult r = kInvalidArgument;
     if (data.symbolicSampleSize == kSample64) r = process_typed<double>(data, params, mode);
     else if (data.symbolicSampleSize == kSample32) r = process_typed<float>(data, params, mode);

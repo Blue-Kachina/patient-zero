@@ -62,6 +62,9 @@ struct PlayoutStats {
     // M6 (converted path only): 48-frame fade to zero on remaining audio at an abrupt dropout,
     // and an equal fade-in on the first audio after the fault recovers (docs/06).
     std::uint64_t fade_outs = 0, fade_ins = 0;
+    // Eligible-to-eligible run changes that cleared converter history (docs/03 "Run transition
+    // race"); queued output and the controller are kept.
+    std::uint64_t run_splices = 0;
 };
 
 // Length of the dropout fades (docs/06: "a 48-frame fade to zero is allowed on remaining receiver
@@ -95,6 +98,10 @@ public:
     bool push(const float* interleaved, std::uint32_t frames, std::uint64_t now_ns) noexcept;
     // Ends the current span: queued audio is discarded, silence until re-primed.
     void discontinuity(BreakReason why) noexcept;
+    // The sender's run changed while the stream stays eligible (docs/03 "Run transition race":
+    // "clear old conversion history"). Resets converter history only; queued output, mode and
+    // controller are kept, so a fresh attack is not discarded. Call before pushing new-run input.
+    void run_splice() noexcept;
     // Renders exactly kQuantum planar frames. `new_input` = records arrived since the last render.
     // `regular` = false for catch-up submissions (controller frozen during recovery).
     // Returns the number of real (non-padding) frames written.

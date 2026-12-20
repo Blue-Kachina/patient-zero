@@ -162,6 +162,11 @@ void Playout::discontinuity(BreakReason why) noexcept {
     ++st_.breaks;
 }
 
+void Playout::run_splice() noexcept {
+    if (conv_ != nullptr) conv_->reset();
+    ++st_.run_splices;
+}
+
 void Playout::fade_in_if_pending(float* l, float* r, std::uint32_t got) noexcept {
     if (!fade_in_ || got == 0) return;
     const std::uint32_t n = std::min(got, kFadeFrames);
