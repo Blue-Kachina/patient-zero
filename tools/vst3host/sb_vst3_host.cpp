@@ -172,6 +172,10 @@ struct Instance {
     // Results
     std::uint64_t calls = 0, frames = 0, null_mismatch_samples = 0, silence_flag_errors = 0, process_errors = 0;
     std::uint64_t proc_max_ticks = 0, proc_over_1ms = 0, proc_ticks_1ms = 0;
+    // M7 T19: per-call process() cost, one bucket per QPC tick (0.1 us at 10 MHz) up to
+    // kCostBuckets - 1 ticks; the last bucket collects everything longer. Preallocated.
+    static constexpr std::size_t kCostBuckets = 20001;
+    std::vector<std::uint32_t> cost_hist = std::vector<std::uint32_t>(kCostBuckets, 0u);
 
     bool load(const VST3::Hosting::Module::Ptr& module) {
         for (const auto& ci : module->getFactory().classInfos()) {
@@ -274,6 +278,7 @@ tresult run_block(Instance& in, std::int32_t n, std::uint64_t first, double rate
         ++in.status_updates;
     }
     in.proc_max_ticks = std::max(in.proc_max_ticks, dt);
+    ++in.cost_hist[static_cast<std::size_t>(std::min<std::uint64_t>(dt, Instance::kCostBuckets - 1))];
     if (dt > in.proc_ticks_1ms) ++in.proc_over_1ms;
     ++in.calls;
     in.frames += static_cast<std::uint64_t>(n);
@@ -523,6 +528,20 @@ void editor_checks(Instance& in, Checks& c, const std::string& snapshot_dir) {
 
 }  // namespace
 
+// Percentile (0..1) of a tick histogram, in microseconds. The overflow bucket reports its lower bound.
+double cost_percentile_us(const std::vector<std::uint32_t>& h, double q, std::uint64_t freq) {
+    std::uint64_t total = 0;
+    for (auto v : h) total += v;
+    if (total == 0) return 0.0;
+    const auto want = static_cast<std::uint64_t>(std::ceil(q * static_cast<double>(total)));
+    std::uint64_t acc = 0;
+    for (std::size_t i = 0; i < h.size(); ++i) {
+        acc += h[i];
+        if (acc >= want) return static_cast<double>(i) * 1e6 / static_cast<double>(freq);
+    }
+    return static_cast<double>(h.size() - 1) * 1e6 / static_cast<double>(freq);
+}
+
 int main(int argc, char** argv) {
     sbtool::Args a(argc, argv);
     std::string plugin, s;
@@ -637,6 +656,17 @@ int main(int argc, char** argv) {
     sbtool::install_ctrl_handler(waiter);
     const std::uint64_t freq = sb::win::qpc_frequency();
     for (auto& x : ins) x->proc_ticks_1ms = freq / 1000;
+    // Timing-probe overhead: median of back-to-back QPC pairs (subtract from the cost percentiles).
+    double probe_overhead_us = 0.0;
+    {
+        std::vector<std::uint64_t> d(2001);
+        for (auto& v : d) {
+            const std::uint64_t a0 = sb::win::qpc_now();
+            v = sb::win::qpc_now() - a0;
+        }
+        std::nth_element(d.begin(), d.begin() + 1000, d.end());
+        probe_overhead_us = static_cast<double>(d[1000]) * 1e6 / static_cast<double>(freq);
+    }
     std::uint64_t late_blocks = 0;
     bool clip_end_reported = false;
     const std::uint64_t t0 = sb::win::qpc_now();
@@ -752,7 +782,11 @@ int main(int argc, char** argv) {
             .u("null_mismatch_samples", x->null_mismatch_samples).u("silence_flag_errors", x->silence_flag_errors)
             .u("process_errors", x->process_errors).f("deactivate_ms", deact_ms)
             .f("process_max_us", static_cast<double>(x->proc_max_ticks) * 1e6 / static_cast<double>(freq))
-            .u("process_over_1ms", x->proc_over_1ms).emit();
+            .u("process_over_1ms", x->proc_over_1ms)
+            .f("cost_p50_us", cost_percentile_us(x->cost_hist, 0.5, freq))
+            .f("cost_p99_us", cost_percentile_us(x->cost_hist, 0.99, freq))
+            .f("cost_p999_us", cost_percentile_us(x->cost_hist, 0.999, freq))
+            .f("probe_overhead_us", probe_overhead_us).emit();
         x->data.unprepare();
     }
     std::uint64_t mismatches = 0, errors = 0;

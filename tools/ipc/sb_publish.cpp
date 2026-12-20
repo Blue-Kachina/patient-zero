@@ -11,7 +11,12 @@
 //   --die-after-records N --die-point before-commit|after-commit   TerminateProcess at a cursor boundary
 //   --exit-mode graceful|abandon   abandon: exit without retiring (lease abandoned, view left ready)
 //   --test-tag T          isolated test namespace (never the product namespace)
+//   --poke OFF:WIDTH:VAL  after creating the generation, overwrite WIDTH (1,2,4,8) little-endian
+//                         bytes at header offset OFF (< 4096) with VAL: a verification/vectors
+//                         header mutation served live (M7 T22 mismatched-protocol check)
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -61,6 +66,8 @@ struct Options {
     bool abandon = false;
     bool json = false;
     std::wstring tag;
+    bool poke = false;
+    std::uint64_t poke_off = 0, poke_width = 0, poke_value = 0;
 };
 
 int usage(const char* why) {
@@ -99,6 +106,17 @@ int main(int argc, char** argv) {
         else if (s != "graceful") return usage("bad --exit-mode");
     }
     if (a.value("--test-tag", s)) o.tag = sbtool::widen(s);
+    if (a.value("--poke", s)) {
+        char* e1 = nullptr;
+        o.poke_off = std::strtoull(s.c_str(), &e1, 10);
+        char* e2 = nullptr;
+        o.poke_width = (e1 && *e1 == ':') ? std::strtoull(e1 + 1, &e2, 10) : 0;
+        char* e3 = nullptr;
+        o.poke_value = (e2 && *e2 == ':') ? std::strtoull(e2 + 1, &e3, 10) : 0;
+        const bool w_ok = o.poke_width == 1 || o.poke_width == 2 || o.poke_width == 4 || o.poke_width == 8;
+        if (!e3 || *e3 != 0 || !w_ok || o.poke_off + o.poke_width > 4096) return usage("--poke OFF:WIDTH:VALUE");
+        o.poke = true;
+    }
     o.json = a.flag("--json");
     if (a.leftovers(s)) return usage(("unknown argument " + s).c_str());
 
@@ -162,6 +180,13 @@ int main(int argc, char** argv) {
             ep.release_lease();
             return 5;
         }
+    }
+    if (o.poke) {
+        MutBytes m = ep.map();
+        unsigned char le[8];
+        for (unsigned i = 0; i < 8; ++i) le[i] = static_cast<unsigned char>(o.poke_value >> (8 * i));
+        std::memcpy(m.data() + o.poke_off, le, static_cast<std::size_t>(o.poke_width));
+        JsonLine("poked").u("offset", o.poke_off).u("width", o.poke_width).u("value", o.poke_value).emit();
     }
     const wire::HeaderMetadata& md = ep.metadata();
     JsonLine("ready").u("pid", md.pid).u("route", o.route).str("generation", sbtool::hex(md.generation.data(), 16))

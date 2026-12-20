@@ -20,6 +20,12 @@ M4 mode (SB_DRV_MODE=m4, docs/09 T11 recording drill, one take per OBS launch):
   waits for LIVE from the real VST3 sender, records mix track 1 (16-bit WAV), asks the script to
   start the clip ("want=play"), records SB_DRV_RECORD_MS more, stops, reports receiver stats.
   The take name comes from SB_DRV_TAKE.
+
+Soak mode (SB_DRV_MODE=soak, docs/09 T20): waits for LIVE, settles, adds a private synthetic
+  colour canvas (never a screen or device capture), records with obs_x264 + AAC into an MKV
+  (SB_DRV_NO_ENCODE disables the encoder), writes one CSV row per second for SB_DRV_SOAK_S seconds
+  (receiver status, process CPU, memory, handles, threads, lagged and dropped frames) and checks
+  for zero gaps, starvations, overruns and re-anchors after priming.
 */
 #define _USE_MATH_DEFINES
 #include <obs-module.h>
@@ -637,6 +643,265 @@ static void phase_m4(obs_source_t *src, const char *dir)
 	LOG("recorded=%s", path);
 }
 
+/* ---- soak (docs/09 T20) ---------------------------------------------------------------- */
+static unsigned long long filetime_100ns(FILETIME f)
+{
+	return ((unsigned long long)f.dwHighDateTime << 32) | f.dwLowDateTime;
+}
+
+static unsigned long long process_cpu_100ns(void)
+{
+	FILETIME c, e, k, u;
+	if (!GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u))
+		return 0;
+	return filetime_100ns(k) + filetime_100ns(u);
+}
+
+/* Synthetic, private graphics load: a full-canvas colour source whose colour changes on every
+   sample tick. Never captures the user's screen, windows or devices. */
+static obs_source_t *add_soak_canvas(void)
+{
+	obs_source_t *scene_src = obs_get_source_by_name("Scene");
+	if (!scene_src)
+		return NULL;
+	obs_scene_t *scene = obs_scene_from_source(scene_src);
+	struct obs_video_info ovi;
+	obs_get_video_info(&ovi);
+	obs_data_t *cs = obs_data_create();
+	obs_data_set_int(cs, "width", ovi.base_width);
+	obs_data_set_int(cs, "height", ovi.base_height);
+	obs_data_set_int(cs, "color", 0xFF203040);
+	obs_source_t *color = obs_source_create("color_source_v3", "SB soak canvas", cs, NULL);
+	obs_data_release(cs);
+	if (color && scene)
+		obs_scene_add(scene, color);
+	obs_source_release(scene_src);
+	return color;
+}
+
+/* System stall probe (diagnostic only, never part of the product): a time-critical thread in
+   this test process waits on a 1 ms high-resolution waitable timer and records how late each
+   wake is. A late wake here means the whole machine stalled (DPC/ISR, power or scheduler),
+   which separates environment stalls from receiver faults in the T20 trace. No global timer
+   resolution change is made. */
+static volatile long g_stall_run;
+static volatile long g_stall_max_us; /* max wake lateness since the last sample */
+
+static DWORD WINAPI stall_probe(LPVOID arg)
+{
+	(void)arg;
+	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+	HANDLE tm = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+	if (!tm)
+		return 1;
+	LARGE_INTEGER f, a, b;
+	QueryPerformanceFrequency(&f);
+	while (os_atomic_load_long(&g_stall_run)) {
+		LARGE_INTEGER due;
+		due.QuadPart = -10000; /* 1 ms relative */
+		QueryPerformanceCounter(&a);
+		if (!SetWaitableTimer(tm, &due, 0, NULL, NULL, FALSE))
+			break;
+		WaitForSingleObject(tm, INFINITE);
+		QueryPerformanceCounter(&b);
+		const long late = (long)(((b.QuadPart - a.QuadPart) * 1000000 / f.QuadPart) - 1000);
+		long cur = os_atomic_load_long(&g_stall_max_us);
+		while (late > cur && !os_atomic_compare_exchange_long(&g_stall_max_us, &cur, late))
+			;
+	}
+	CloseHandle(tm);
+	return 0;
+}
+
+static void phase_soak(obs_source_t *src, const char *dir)
+{
+	const char *dur = getenv("SB_DRV_SOAK_S");
+	const long long soak_s = dur ? atoll(dur) : 7200;
+	const char *tag = getenv("SB_DRV_TAKE");
+	const bool encode = !getenv("SB_DRV_NO_ENCODE");
+	struct status st;
+	CHECK(wait_status(src, "LIVE", 60000, &st), "LIVE from the sender on route A (got %s)", st.code);
+	if (strcmp(st.code, "LIVE") != 0)
+		return;
+	const char *settle = getenv("SB_DRV_SETTLE_MS");
+	if (!sleep_ms(settle ? atoi(settle) : 20000)) /* priming and controller settling */
+		return;
+
+	struct obs_video_info ovi;
+	obs_get_video_info(&ovi);
+	LOG("soak video base=%ux%u output=%ux%u fps=%u/%u encode=%d seconds=%lld", ovi.base_width, ovi.base_height,
+	    ovi.output_width, ovi.output_height, ovi.fps_num, ovi.fps_den, encode, soak_s);
+	obs_source_t *canvas = add_soak_canvas();
+	CHECK(canvas != NULL, "synthetic canvas source added");
+
+	obs_encoder_t *venc = NULL, *aenc = NULL;
+	obs_output_t *out = NULL;
+	char path[1024];
+	snprintf(path, sizeof(path), "%s/t20-%s.mkv", dir, tag ? tag : "soak");
+	if (encode) {
+		obs_data_t *vs = obs_data_create();
+		obs_data_set_string(vs, "rate_control", "CBR");
+		obs_data_set_int(vs, "bitrate", 6000);
+		obs_data_set_int(vs, "keyint_sec", 2);
+		obs_data_set_string(vs, "preset", "veryfast");
+		venc = obs_video_encoder_create("obs_x264", "SB soak x264", vs, NULL);
+		obs_data_release(vs);
+		obs_data_t *as = obs_data_create();
+		obs_data_set_int(as, "bitrate", 160);
+		aenc = obs_audio_encoder_create("ffmpeg_aac", "SB soak aac", as, 0, NULL);
+		obs_data_release(as);
+		obs_data_t *os = obs_data_create();
+		obs_data_set_string(os, "path", path);
+		out = obs_output_create("ffmpeg_muxer", "SB soak recorder", os, NULL);
+		obs_data_release(os);
+		CHECK(venc && aenc && out, "x264/AAC encoders and MKV muxer created");
+		if (!venc || !aenc || !out)
+			goto done;
+		obs_encoder_set_video(venc, obs_get_video());
+		obs_encoder_set_audio(aenc, obs_get_audio());
+		obs_output_set_video_encoder(out, venc);
+		obs_output_set_audio_encoder(out, aenc, 0);
+		const bool started = obs_output_start(out);
+		CHECK(started, "encoded recording to %s started", path);
+		if (!started)
+			goto done;
+	}
+
+	char csv_path[1024];
+	snprintf(csv_path, sizeof(csv_path), "%s/t20-%s.csv", dir, tag ? tag : "soak");
+	FILE *csv = fopen(csv_path, "w");
+	CHECK(csv != NULL, "per-second trace %s opened", csv_path);
+	if (!csv)
+		goto done;
+	fprintf(csv, "t_s,code,buffered,depth_min,depth_max,correction_ppm,input_rate,gaps,starvations,overruns,"
+		     "tail_pads,suspected_starvations,convert_faults,attaches,timing_disc,late_p99_us,late_max_us,"
+		     "submit_max_us,audio_blocks,cpu_pct,private_kb,handles,threads,lagged_frames,total_frames,"
+		     "output_dropped,output_total,stall_max_us\n");
+
+	os_atomic_set_long(&g_stall_run, 1);
+	HANDLE stall_th = CreateThread(NULL, 0, stall_probe, NULL, 0, NULL);
+	long long stall_worst = 0, stall_20ms = 0, disc_with_stall = 0, prev_stall = 0;
+
+	struct status base;
+	get_status(src, &base);
+	struct res r0;
+	sample_res(&r0);
+	SYSTEM_INFO si;
+	GetSystemInfo(&si);
+	unsigned long long cpu_prev = process_cpu_100ns();
+	unsigned long long wall_prev = os_gettime_ns();
+	const unsigned long long wall0 = wall_prev;
+	const uint32_t lag0 = obs_get_lagged_frames(), tot0 = obs_get_total_frames();
+	long long not_live = 0, worst_late = 0, worst_submit = 0;
+	double cpu_max = 0, cpu_sum = 0;
+	long long samples = 0;
+	struct res rlast = r0;
+	struct status last = base;
+	for (long long t = 1; t <= soak_s; t++) {
+		const unsigned long long target = wall0 + (unsigned long long)t * 1000000000ull;
+		while (os_gettime_ns() < target)
+			if (!sleep_ms(10))
+				break;
+		if (os_atomic_load_long(&g_stop))
+			break;
+		if (canvas) {
+			obs_data_t *cs = obs_data_create();
+			const uint32_t c = 0xFF000000u | (uint32_t)((t * 2654435761ull) & 0x00FFFFFFu);
+			obs_data_set_int(cs, "color", c);
+			obs_source_update(canvas, cs);
+			obs_data_release(cs);
+		}
+		struct status s;
+		get_status(src, &s);
+		const long long stall_us = os_atomic_set_long(&g_stall_max_us, 0);
+		if (stall_us > stall_worst)
+			stall_worst = stall_us;
+		if (stall_us >= 20000)
+			stall_20ms++;
+		if (s.timing_discontinuities != last.timing_discontinuities && (stall_us >= 20000 || prev_stall >= 20000))
+			disc_with_stall += s.timing_discontinuities - last.timing_discontinuities;
+		prev_stall = stall_us;
+		struct res r;
+		sample_res(&r);
+		const unsigned long long cpu = process_cpu_100ns(), wall = os_gettime_ns();
+		const double cpu_pct = wall > wall_prev ? 100.0 * (double)(cpu - cpu_prev) * 100.0 /
+								  (double)(wall - wall_prev) / (double)si.dwNumberOfProcessors
+							: 0.0;
+		cpu_prev = cpu;
+		wall_prev = wall;
+		cpu_sum += cpu_pct;
+		if (cpu_pct > cpu_max)
+			cpu_max = cpu_pct;
+		samples++;
+		if (strcmp(s.code, "LIVE") != 0)
+			not_live++;
+		if (s.late_max_us > worst_late)
+			worst_late = s.late_max_us;
+		if (s.submit_max_us > worst_submit)
+			worst_submit = s.submit_max_us;
+		fprintf(csv, "%lld,%s,%lld,%lld,%lld,%.3f,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%.2f,%llu,%lu,%lu,%u,%u,%d,%d,%lld\n",
+			t, s.code, s.buffered, s.depth_min, s.depth_max, s.correction_ppm, s.input_rate, s.gaps,
+			s.starvations, s.overruns, s.tail_pads, s.suspected_starvations, s.convert_faults, s.attaches,
+			s.timing_discontinuities, s.late_p99_us, s.late_max_us, s.submit_max_us, s.audio_blocks, cpu_pct,
+			r.private_kb, r.handles, r.threads, obs_get_lagged_frames() - lag0, obs_get_total_frames() - tot0,
+			out ? obs_output_get_frames_dropped(out) : 0, out ? obs_output_get_total_frames(out) : 0, stall_us);
+		if (t % 10 == 0)
+			fflush(csv);
+		if (t % 600 == 0)
+			LOG("soak t=%lld s code=%s buffered=%lld ppm=%+.1f gaps=%lld starv=%lld overruns=%lld disc=%lld cpu=%.1f%% private_kb=%llu handles=%lu",
+			    t, s.code, s.buffered, s.correction_ppm, s.gaps - base.gaps, s.starvations - base.starvations,
+			    s.overruns - base.overruns, s.timing_discontinuities - base.timing_discontinuities, cpu_pct,
+			    r.private_kb, r.handles);
+		last = s;
+		rlast = r;
+	}
+	fclose(csv);
+	os_atomic_set_long(&g_stall_run, 0);
+	if (stall_th) {
+		WaitForSingleObject(stall_th, 2000);
+		CloseHandle(stall_th);
+	}
+	LOG("soak stall probe: worst wake lateness %lld us, seconds with a stall >= 20 ms: %lld, discontinuities in or right after such a second: %lld of %lld",
+	    stall_worst, stall_20ms, disc_with_stall, last.timing_discontinuities - base.timing_discontinuities);
+	if (out) {
+		obs_output_stop(out);
+		for (int t = 0; t < 200 && obs_output_active(out); t++)
+			os_sleep_ms(50);
+	}
+	const double hours = (double)samples / 3600.0;
+	CHECK(samples >= soak_s, "soak ran %lld of %lld s", samples, soak_s);
+	CHECK(not_live == 0, "LIVE at every one-second sample (%lld not LIVE)", not_live);
+	CHECK(last.gaps == base.gaps && last.starvations == base.starvations && last.overruns == base.overruns &&
+		      last.suspected_starvations == base.suspected_starvations && last.convert_faults == base.convert_faults &&
+		      last.attaches == base.attaches && last.tail_pads == base.tail_pads,
+	      "after priming: gaps +%lld, starvations +%lld, overruns +%lld, suspected +%lld, convert faults +%lld, attaches +%lld, tail pads +%lld",
+	      last.gaps - base.gaps, last.starvations - base.starvations, last.overruns - base.overruns,
+	      last.suspected_starvations - base.suspected_starvations, last.convert_faults - base.convert_faults,
+	      last.attaches - base.attaches, last.tail_pads - base.tail_pads);
+	CHECK(last.timing_discontinuities == base.timing_discontinuities,
+	      "no timing discontinuity (hard re-anchor) after priming: +%lld (%.2f per hour)",
+	      last.timing_discontinuities - base.timing_discontinuities,
+	      hours > 0 ? (double)(last.timing_discontinuities - base.timing_discontinuities) / hours : 0.0);
+	LOG("soak summary samples=%lld hours=%.3f depth=%lld..%lld ppm_last=%+.2f late_max_us=%lld submit_max_us=%lld cpu_avg=%.1f%% cpu_max=%.1f%% private_kb %llu->%llu handles %lu->%lu threads %lu->%lu lagged=%u/%u dropped=%d/%d",
+	    samples, hours, last.depth_min, last.depth_max, last.correction_ppm, worst_late, worst_submit,
+	    samples ? cpu_sum / (double)samples : 0.0, cpu_max, r0.private_kb, rlast.private_kb, r0.handles,
+	    rlast.handles, r0.threads, rlast.threads, obs_get_lagged_frames() - lag0, obs_get_total_frames() - tot0,
+	    out ? obs_output_get_frames_dropped(out) : 0, out ? obs_output_get_total_frames(out) : 0);
+	if (out)
+		LOG("recorded=%s", path);
+done:
+	if (out)
+		obs_output_release(out);
+	if (venc)
+		obs_encoder_release(venc);
+	if (aenc)
+		obs_encoder_release(aenc);
+	if (canvas) {
+		obs_source_remove(canvas);
+		obs_source_release(canvas);
+	}
+}
+
 static void *driver_thread(void *arg)
 {
 	UNUSED_PARAMETER(arg);
@@ -670,6 +935,9 @@ static void *driver_thread(void *arg)
 	if (mode && strcmp(mode, "m4") == 0) {
 		if (!os_atomic_load_long(&g_stop))
 			phase_m4(src, dir);
+	} else if (mode && strcmp(mode, "soak") == 0) {
+		if (!os_atomic_load_long(&g_stop))
+			phase_soak(src, dir);
 	} else {
 		if (!os_atomic_load_long(&g_stop))
 			phase_content(src);
