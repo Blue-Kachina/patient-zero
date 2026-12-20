@@ -12,3 +12,5 @@ CMakeUserPresets.json
 *.mp4
 !/verification/**
 __pycache__/
+# IDE
+.idea
