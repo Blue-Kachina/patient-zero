@@ -1,0 +1,587 @@
+# Implementation progress
+
+[Start](../README.md) / [Milestones](../docs/08-delivery.md) / [Trial form](trial-template.md)
+
+**Next action** · M7 (soak, A/V calibration, installation, notices and rollback; see [08](../docs/08-delivery.md)). Cubase qualification of M3b/M4, M5's live-clock leg and M6's Cubase status display are deferred by the user (2026-12-19) and stay open, as do real system sleep and device hot-remove (T18 lab). First commands: `ctest --test-dir out/ipc -C RelWithDebInfo -LE long`, `ctest --preset core-win-x64-asan -E clock_harness`, `ctest --test-dir out/send -C Release`, `pwsh tools/scripts/Invoke-ObsM3aTrial.ps1`, `pwsh tools/scripts/Invoke-M4Trial.ps1`.
+
+| Gate | Status | Required proof |
+|---|---|---|
+| Reference kit | CHECKED (re-run on Windows 2026-12-19) | [Offline evidence and limitations](../verification/README.md) |
+| M0 | PASS | Toolchain, pins, SDK probes, second build, source registered and unloaded cleanly in isolated portable OBS 33.0.3 and 33.1.0-beta1 |
+| M1 | PASS (portable unit level) | Core C++ unit tests and binary parity. T01–T04 green at unit level; cross-process parts of T04 belong to M2/T05 |
+| M2 | PASS (same-logon) · cross-logon T06 case NOT RUN | Two independent Windows processes exchanged verified samples: T05 accelerated (2,004 wraps) and 10 min real time; T06 and T07 matrices green. Different-logon-session case needs a second interactive account |
+| M3a | PASS (isolated portable OBS 33.0.3 and 33.1.0-beta1, synthetic publisher) · GUI-only parts of T12 NOT RUN | Native source and known publisher. T08 automated in-host: exact counter at the source, mute/tracks/filter effective, idle silence, recorded track 1 passes `audio_check.py`. T12 lifecycle via libobs API: 100 remove-during-output cycles, worst removal 906 µs. Studio Mode and transitions driven from the frontend UI were not exercised |
+| M3b | PASS (SDK harness) · Cubase qualification DEFERRED by user | Steinberg validator 47/0, `-l` 47/0, `-e` 537/0. SDK test host + independent `sb-consume`: bit-exact null test in every scenario, exact counter on the reader, post-fader −20 → −26.02 dBFS, prefetch/offline/stopped never published, bypass, duplicate, cross-thread restore, flush, reactivate. 21 contract checks. Callback trace written by the worker. Cubase not exercised |
+| M4 | PASS (harness: real VST3 in SDK host → real source in portable OBS 33.0.3 and 33.1.0-beta1) · Cubase leg DEFERRED | T11 drill twice per host (second after "reopen" of both sides): all 4 recordings pass `audio_check.py` (12/12 bursts, 0 ms spacing error, −20.0 dBFS, other tone ≤ −108 dBc). OBS closed during playback each take: monitor path bit-exact, no `process` call over 1 ms (max 199 µs) |
+| M5 | PASS (fake clock, real processes on one QPC, portable OBS 33.0.3 and 33.1.0-beta1) · real independent clocks (Cubase/ASIO vs OBS) NOT RUN | libsamplerate 0.2.2 SINC_MEDIUM, one persistent stereo state per source. T13: 60/60 cases with linear and with libsamplerate, worst last-30-s mean within 6.5 ppm of injected; negative control starves. T14 pauses/steps/±1000 ppm/1% loss/route swap. T15 44.1/48/96: gain error 0.0000 dB 50 Hz–15 kHz, no leakage, modulation residual −115 dB. T16 short events after suspension and with zero blocks. Process trials 150 s at 44.1/48/96 kHz: correction within 1.9 ppm of injected, levels within 0.002 dB, other tone −106 dBc. OBS: tones at all three sender rates, filter −5.999 dB, T08 and T11 recordings pass `audio_check.py`. Quiet-time rule revised (decision R1) |
+| M6 | PASS (engine level: real processes on one machine; portable OBS 33.0.3 and 33.1.0-beta1; SDK host) · Cubase status display, real system sleep, device hot-remove and audio-engine reset NOT RUN | T17 four simultaneous routes: own tones within 0.1 dB, every other route's tone ≤ −93.6 dBc. The duplicate sender is refused, a receiver hopping onto a held route sees BUSY without takeover, and a publisher removed and restarted is reattached. T18 receiver frozen 5 s resumes 5.06 s ahead (no old queued audio); both frozen, rate changes 48→44.1→96 kHz. Injected mapping errors are all visible and never replayed, and recover. A 97-change route storm passes under ASan. Idle CPU is flat (≈4 Mcycles/s from 5 s to 60 s of waiting). 48-frame fades on the converted path. Read-only sender Status parameter (R2) and an OBS diagnostics block |
+| M7 | NOT STARTED | Soak, A/V calibration, installation, notices and rollback |
+
+### Reference baseline · 19 December 2026
+
+The documentation and reference tools were authored before implementation. The Linux reference environment had no running Cubase, MOTU device or Windows OBS host. Results in the verification kit leave all host gates open. In particular, the expected 40 ms prefill is a design parameter. No plugin latency measurement exists.
+
+### Session 1 · 19 December 2026 · M0 + M1
+
+**Commit.** None. The project directory is not a Git repository; nothing was committed. FUIDs in [04](../docs/04-vst3.md) are therefore not yet "frozen with the first commit" — no VST code exists yet.
+
+**Intended outcome.** M0: inventory, pinned dependencies, stock SDK probes, CTest/CI/local commands, clean second resolve. M1: portable core with byte contract, state codec, private SPSC queue, pass-through, fake clock, fixture harness and T01–T04 evidence.
+
+#### Environment (observed, not assumed)
+
+| Item | Value |
+|---|---|
+| OS | Windows 11 Home 10.0.26300, x64 |
+| Compiler | MSVC 14.38.33130 toolset, `cl` 19.38.33145.0, selected by the VS 2022 generator (Build Tools 17.14.37012.4). 14.44.35207 is also installed but was not selected. VS Community 2026 (18.12) present, unused |
+| Windows SDK | 10.0.28000.0 (core, VST3 samples, default selection); 10.0.26100.0 (OBS template, see deviation 2) |
+| CMake | 4.0.3 (docs/07 asks for 3.30.5 or compatible 3.x — deviation 1) |
+| Other | Git 2.49.0.windows.1, Python 3.13.15, Ninja present (unused) |
+| Hosts (read-only version query, not touched) | Cubase 16 16.0.5.174; OBS Studio 33.1.0 production install. No portable OBS ZIPs downloaded |
+
+Exact pins: [cmake/dependencies.lock.json](../cmake/dependencies.lock.json). VST3 SDK `v3.8.1_build_84` @ `3cdf9ca5…` (CMake project version 3.8.1, MIT) with all seven submodule SHAs; libsamplerate `0.2.2` @ `c96f5e3d…` (BSD-2-Clause, not yet built); obs-plugintemplate @ `3e7d7ac3…` (no upstream tags; buildspec obs-studio 31.1.1, obs-deps 2025-07-11, three Windows hashes recorded).
+
+#### Commands run and outcomes
+
+| Command (from repo root) | Exit | Result |
+|---|---|---|
+| `python verification/protocol_vectors.py` | 0 | `PASS: 12 snapshot cases, 5 stereo frames, slot 255 -> 0, state A.` (run before and after the C++ tests; `wrap.bin` SHA-256 still `927529b5…`) |
+| `python verification/clock_model.py --full` | 0 | 60/60 cases, 0 faults, pre-pop 1,419–2,466 frames, max last-30 s error 3.33 ppm; negative control min 448 frames, 1 fault (expected). Matches the Linux baseline exactly |
+| `python verification/audio_check.py generate out/checks/m0-test.wav` then `check` | 0 | passed, 12 markers, 0 ms relative error, −20.0 dBFS, worst other tone −108.65 dBc |
+| `python verification/tail_probe.py` | — | NOT RUN: requires `--native` libsamplerate DLL (none built; M5) |
+| `git ls-remote` for the three dependencies; `git clone` into `third_party/` | 0 | Refs resolved as above |
+| `cmake -S third_party/vst3sdk -B out/m0/vst3sdk … -DSMTG_CREATE_PLUGIN_LINK=OFF -DSMTG_RUN_VST_VALIDATOR=ON -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_PLUGIN_TARGET_USER_PROGRAM_FILES_COMMON=OFF` | 0 | Configured |
+| `cmake --build out/m0/vst3sdk --config Release --target again` | 1 | Target does not exist with VSTGUI disabled (first attempt; harmless) |
+| `cmake --build out/m0/vst3sdk --config Release --target adelay prefetchable` | 0 | Validator selftest 51/0; **adelay 57 passed / 0 failed**; **prefetchable 47 passed / 0 failed**. Bundles only under `out/m0/vst3sdk/VST3/Release/`, no plug-in links created |
+| OBS template: clean `git archive` export to `out/m0/obs-template-stock`, `cmake --preset windows-x64-local`, `cmake --build --preset windows-x64-local` | 0 | `plugintemplate-for-obs.dll` built against libobs 31.1.1 headers; all three downloads SHA-256-verified by the template; `obs_source_output_audio` and `os_gettime_ns` present in headers; `dumpbin /dependents` → `obs.dll`, VCRUNTIME140, UCRT, KERNEL32 only |
+| `pwsh tools/scripts/Test-Dependencies.ps1` | 0 | 18/18 checks (commits, submodules, licenses, buildspec/presets hashes) |
+| Same with a tampered lock (negative control) | 1 | Detected the wrong template commit |
+| `pwsh tools/scripts/Test-Dependencies.ps1 -Root out/m0/clean-deps -Fetch` | 0 | **Clean second resolve**: fresh clones reproduced every pinned SHA |
+| `cmake -S . -B out/core-clean2 …`, build, `ctest` | 0 | **Clean second core build**: 10/10 |
+| `cmake --preset core-win-x64`, `cmake --build --preset core-win-x64`, `ctest --preset core-win-x64` | 0 | 10/10 |
+| `ctest --preset core-win-x64 -j 8 --repeat until-fail:10` | 0 | 10/10 on every repeat, under parallel load |
+| `cmake --preset core-win-x64-asan`, build, `ctest --preset core-win-x64-asan` | 0 | 9/9 with `/fsanitize=address` (`dumpbin` confirms `clang_rt.asan_dynamic-x86_64.dll`); `test_hotpath_alloc` is excluded there because it replaces `operator new` |
+
+#### M1 evidence by gate
+
+| Test | Status | Evidence |
+|---|---|---|
+| T01 | PASS | `test_protocol_fixtures`: all 12 manifest cases reproduce the expected result **and** the manifest SHA-256 of each mutated image; an independent C++ encoding of the snapshot equals `wrap.bin` byte-for-byte; slot 255 → 0 wrap, five stereo frames L/R exact, all fixed metadata; ring reader consumes both records and stops; state `53425354010010000100000000000000` encodes and decodes |
+| T02 | PASS (unit) | `test_protocol_fuzz`: 100,000 deterministic bounded mutations (1–4 edits of 1/2/4/8 bytes, 2 % truncated views), decoder acceptance equals an independent oracle in every case (45,422 accepted / 54,578 rejected / 0 disagreements), also under ASan. Targeted cases: unknown minor/major, sizes, channels, encoding, rates, pid, clock frequency, lifecycle, unknown run mode, R > W, W overflow, flags, frames 0/513/0xFFFFFFFF, reversed index, `first_frame` overflow; shorter/longer views rejected as `extent`. `test_state`: every single-byte mutation of the 16 state bytes and 100,000 random buffers; invalid input never accepted and prior settings kept. "Future times" are covered at unit level by `classify_stamp`; live heartbeat handling is M2 |
+| T03 | PASS (in-memory harness) | `test_passthrough`: float and double, in-place and separate, N = 0/1/63/64/127/128/255/256/511/512/513/1024/8192, raw random bit patterns incl. NaN payloads, ±0, subnormals and ±Inf: host bits identical (`memcmp`), no overrun, input untouched. Missing/inactive input zeroes stale output and flags silence; inactive or malformed outputs are not touched. Capture copy: non-finite and double values beyond float range become +0 and are counted; −0 kept; flagged-silent channels captured as explicit zeros; capture never changes host buffers. DAW null test remains M3b |
+| T04 | PASS (in-process) | `test_spsc_queue`: capacities 1–257 with thousands of wraps; full queue refuses the **whole** callback (W unchanged), exact `dropped_full` frames, next first-frame index exposes the gap, token change restarts the index. Contention: 400,000 callbacks of 1–8192 frames against a consumer with random batches and 20 ms pauses; per-slot ownership state machine reports 0 violations, 0 torn records, `consumed + dropped == produced`. Paced no-drop variant: 200,000 callbacks, exact. `test_wire_ring`: 600,000 records (> 2,000 ring wraps), full-ring drop with W and slot bytes unchanged and `ipc_drops` exact, attach-at-head skip, malformed lengths/cursors fault; two-thread overload (`received + ipc_drops == produced`) and paced variant (640,000 records, 2,500 wraps, 0 drops, exact counter with opposite right sign). `test_hotpath_alloc`: positive control sees an allocation; 200,000 warmed callbacks (float/double, 0–8192 frames) plus `setProcessing`-style token invalidation and state codec: **0 allocations, 0 frees** on the callback thread; wire publish/consume also 0 |
+
+**Unavailable for T04.** No ThreadSanitizer for MSVC on Windows; concurrency evidence is stress plus instrumentation, not a race detector. Cross-process interlocked behaviour is unproven until M2/T05.
+
+#### Failure found and fixed this session
+
+`two_thread_contention_slot_ownership_and_exact_loss` failed 2/25 in a loop (`CHECK(room)` and 16 ownership "violations"). Cause: the **test instrumentation**, not the queue. The test sampled free space before `capture()`; the consumer released slots in between, so `capture()` legitimately published into slots the instrumentation had not marked. Loss accounting was exact in every failing run. Fix: the producer claims late-found slots after `capture()`, and the consumer waits briefly for the mark, still counting any other state as a violation; the opposite direction (pre-check succeeds, capture drops) remains an assertion. Verified 60/60 runs, 3 of which exercised the formerly failing interleaving, then 10 parallel repeats of the whole suite.
+
+#### Deviations and interpretations (no interop change, no fixture change)
+
+1. CMake 4.0.3 instead of 3.30.5. The core and SDK probes configure cleanly. libsamplerate 0.2.2 declares `cmake_minimum_required(VERSION 3.1..3.18)`; recheck under CMake 4 at M5.
+2. The template preset hard-codes Windows SDK `10.0.22621`, which is not installed. The private probe build uses a `CMakeUserPresets.json` (`windows-x64-local`, SDK 10.0.26100.0) in the export only; the pinned checkout is untouched. Recorded in [07](../docs/07-build.md).
+3. State decoder rejects nonzero reserved bytes 10–15 (spec: "six zero bytes"). Snapshot inspector rejects an unknown run mode as `state` (docs/03: unknown mode rejects the view; the Python fixture checker only tests a nonzero run) and reports `first_frame + N` overflow as `record`. None of these changes any of the 12 manifest outcomes.
+4. The core contains a policy-based implementation of the docs/03 publication algorithm (`sb::wire::WireWriter/WireReader`), tested with an in-process `std::atomic_ref` policy. M2 must supply the `InterlockedExchange64` / `InterlockedCompareExchange64` policy; the in-process policy is not a substitute for the Win32 test.
+
+#### Files added
+
+`CMakeLists.txt`, `CMakePresets.json`, `.gitignore`, `.github/workflows/windows-core.yml` (not yet run on a CI runner), `cmake/SbCompilerOptions.cmake`, `cmake/dependencies.lock.json`, `core/` (`bytes.hpp`, `protocol.hpp/.cpp`, `state.hpp/.cpp`, `spsc_queue.hpp`, `passthrough.hpp`, `clock.hpp`, `wire_ring.hpp`), `tests/` (dependency-free harness, SHA-256, JSON reader; ten suites), `tools/scripts/Test-Dependencies.ps1`, `tools/scripts/Invoke-M0Probes.ps1`. Docs: note in [07](../docs/07-build.md). Fixtures unchanged. Build output, logs and dependency checkouts are under ignored `out/` and `third_party/`.
+
+#### Still open from M0 (exact blocker)
+
+- **Portable OBS source registration**: closed for 33.0.3 (session 2) and 33.1.0-beta1 (session 3).
+- **CI job** written but never executed on a runner (no Git remote).
+- The template targets libobs 31.1.1 headers while the baseline runtime is 33.0.3: loads and registers on 33.0.3 (session 2) and 33.1.0-beta1 (session 3).
+
+#### Next reproducible commands
+
+```powershell
+pwsh tools/scripts/Test-Dependencies.ps1
+cmake --preset core-win-x64
+cmake --build --preset core-win-x64
+ctest --preset core-win-x64
+pwsh tools/scripts/Invoke-M0Probes.ps1
+```
+
+### Session 2 · 19 December 2026 · M0 portable OBS registration probe
+
+**Commit.** None (not a Git repository). **Authorization.** The user approved downloading the 33.0.3 ZIP and launching it for this probe.
+
+**Outcome.** PASS on stable 33.0.3. A module built against the pinned template (libobs API 31.1.1 headers) loads in the 33.0.3 runtime. It registers a native audio input, libobs lists it with `OBS_SOURCE_AUDIO`, it can be created and released privately, and it unloads on a graceful close. The probe's input ID `streambridge_m0_probe_input` is deliberately not a product ID and is never shipped.
+
+| Step | Exit | Evidence |
+|---|---|---|
+| Download `OBS-Studio-33.0.3-Windows-x64.zip` from the GitHub release | 0 | 235,774,237 bytes, SHA-256 `18a68c32…c107` = published value in [11](../docs/11-evidence.md) |
+| Extract to `out/hosts/obs-33.0.3`, create `portable_mode.txt` | 0 | `obs64.exe` ProductVersion 33.0.3; log `Portable mode: true`, `OBS 33.0.3 (64-bit, windows)` |
+| Build [probe-main.c](../tools/probes/obs-register/probe-main.c) from a template copy (`out/m0/obs-probe`) | 0 | `streambridge-m0-probe.dll`, no warnings |
+| Launch 1: probe staged in `plugins\streambridge-m0-probe\bin\64bit\` (root) | — | **Not loaded**, no log line, `plugin_manager/modules.json` empty |
+| Launch 2: staged in `config\obs-studio\plugins\streambridge-m0-probe\bin\64bit\` | — | **Not loaded** |
+| Launch 3: staged in legacy `obs-plugins\64bit\` + `data\obs-plugins\streambridge-m0-probe\` (the docs/07 layout) | 0 | `SBPROBE load: built against libobs API 31.1.1, runtime 33.0.3`; `binary=../../obs-plugins/64bit/streambridge-m0-probe.dll`; `listed=1 type_flags=0x2 created=1 audio=1 RESULT=PASS`; `SBPROBE unloaded` after graceful close |
+| `pwsh tools/scripts/Invoke-ObsPortableProbe.ps1` (scripted rerun: hash check, build, stage, launch, close) | 0 | Same four lines, `PROBE PASS` |
+
+**Observations.**
+- The 33.0.3 ZIP ships first-party modules under `core/<module>/`, not `obs-plugins/64bit`. In the 31.1.1 frontend source, `AddExtraModulePaths` returns early in portable mode, so ProgramData plug-ins are skipped. That matches what we saw: the machine-wide `obs-backgroundremoval` in `%ProgramData%\obs-studio\plugins` did not load in the portable profile (and was not touched). Doc 07 staging note updated.
+- `Failed to load 'en-US' text for module: 'streambridge-m0-probe.dll'`: the template's `en-US.ini` is 0 bytes. This is harmless (the same warning appears for built-in DeckLink modules). The product adapter must ship real locale strings.
+- Every launch used `--portable --multi --disable-updater --disable-shutdown-check --disable-missing-files-check`. Each closed via `CloseMainWindow` without being forced. The user's own OBS 33.1.0 (production install) was running throughout and was not touched. Only processes started for the probe were closed.
+- Only the module load, registration and private create/destroy were tested. Audio output, mixer channel and lifecycle under output belong to M3a/T08/T12.
+
+**Files.** Added [tools/probes/obs-register/probe-main.c](../tools/probes/obs-register/probe-main.c) (GPL-2.0-or-later; links libobs) and [tools/scripts/Invoke-ObsPortableProbe.ps1](../tools/scripts/Invoke-ObsPortableProbe.ps1). Updated [cmake/dependencies.lock.json](../cmake/dependencies.lock.json) (33.0.3 archive status), [07](../docs/07-build.md) (measured portable module layout). Host binaries, configs and logs remain under ignored `out/hosts/`.
+
+**Still open.** None for 33.0.3. Beta: see session 3.
+
+### Session 3 · 19 December 2026 · M0 probe on 33.1.0-beta1
+
+**Commit.** None. **Authorization.** The user approved running the beta probe.
+
+**Outcome.** PASS. The same 31.1.1-built probe loads, registers, is instantiated, and unloads on graceful close in isolated portable OBS 33.1.0-beta1. The stricter scripted check (registration plus `SBPROBE unloaded` plus no forced stop) was then rerun and passed on both hosts.
+
+| Step | Exit | Evidence |
+|---|---|---|
+| `pwsh tools/scripts/Invoke-ObsPortableProbe.ps1 -Archive OBS-Studio-33.1.0-beta1-Windows-x64.zip` (first run) | 0 at the time | Archive SHA-256 `f06470ee…84ea` = published value; log `OBS 33.1.0-beta1`, `Portable mode: true`; `SBPROBE … runtime 33.1.0-beta1`, `binary=../../obs-plugins/64bit/…`, `listed=1 type_flags=0x2 created=1 audio=1 RESULT=PASS`. **But** the window ignored the close request for 15 s and the script force-stopped it, so there was no unload line. Not counted as a pass |
+| Manual rerun, close sent after `[VST3 Scanner] Completed scan` | — | Graceful close, `Shutting down`, `SBPROBE unloaded` |
+| Script fixed (wait for the VST3 scan on hosts with `core/obs-vst3`; close wait 30 s; PASS now requires the unload line and no forced stop), rerun on both hosts | 0 / 0 | 33.0.3: PASS, unloaded at +2.9 s. 33.1.0-beta1: PASS, unloaded after the scan. No leftover portable OBS or `obs-vst3-scanner.exe` processes |
+
+**Observations.**
+- The beta has the same module layout as 33.0.3 (`core/<module>/` for first-party modules, legacy `obs-plugins/64bit` for ours). It adds `win-asio`, `asio-output-ui` and `obs-vst3`. Its ASIO module enumerated 8 drivers from the registry, including "MOTU Audio ASIO". It only listed them; no device was opened by the probe.
+- `obs-vst3-scanner.exe` scans every installed VST3 bundle at startup (42 found, about 11 s). In a fresh portable profile it then failed to write `plugin_config/obs-vst3/vst3list.json.tmp` ("Scan failed"). This is OBS behaviour, unrelated to the probe. Consequence for M3b: once installed, StreamBridge Send will be loaded by this scanner, so its scan-time inertness must hold in OBS too. Noted in [04](../docs/04-vst3.md) and [07](../docs/07-build.md).
+- `Number of memory leaks: 1` appears on both hosts, including the 33.0.3 run where the probe never loaded, so it is a host baseline, not the probe.
+- **Production OBS shutdown (resolved).** The user's own OBS 33.1.0 (PID 3992) logged a normal shutdown at 15:32:06. The user confirmed they closed it themselves; it is not related to the probe. The probe scripts only close the PID they launch.
+
+**Files.** [Invoke-ObsPortableProbe.ps1](../tools/scripts/Invoke-ObsPortableProbe.ps1) (scan wait, stricter pass), [cmake/dependencies.lock.json](../cmake/dependencies.lock.json) (beta archive status), [04](../docs/04-vst3.md) and [07](../docs/07-build.md) notes.
+
+### Session 4 · 19 December 2026 · M2 Windows process pair
+
+**Commit.** None (no Git repository). **Scope.** The user asked to continue with M2 after confirming they had closed their production OBS themselves (session 3 note corrected).
+
+**Outcome.** Implementation complete for M2. T05 and T07 pass. T06 passes for every same-logon case. The different-logon-session case was not run: it needs a second interactive account, and credentials are the user's to enter. Unit, in-process Win32, ASan and two-process tests are all green on the final binaries (see the last table for the final full-suite run).
+
+#### What was built
+
+| Area | Files | Notes |
+|---|---|---|
+| Pure reader policy (core, no OS calls) | `core/include/sb/receiver_policy.hpp`, `core/src/receiver_policy.cpp` | `RecordFilter` handles the attach cutoff, 100 ms stale skip, forward gap versus reversed-index fault, the run transition race and suppressed modes. Also heartbeat liveness (750 ms, 20 ms future skew) and a deadline retry clock. Fake-clock tests |
+| Test signals (core) | `core/include/sb/signals.hpp` | Exact 24-bit counter with opposite right sign. stereo-id is 997 / 1499 Hz at 0.1 peak, computed identically in both processes |
+| Ring hook points | `core/include/sb/wire_ring.hpp` | Template `Hooks` around every W/R store. The default `NoRingHooks` compiles away. The tools use it to terminate exactly at a cursor boundary |
+| Win32 adapters | `platform/win/` (`sb-win`) | Logon SID (fails closed unless `S-1-5-5-*`), route names, protected DACL `D:P(A;;GA;;;<sid>)` with SID text validated before SDDL, `Lease` (single `WaitForSingleObject(h,0)`, abandoned flag, same-thread release), `UniqueHandle`/`MappedView`, `InterlockedWords` policy, QPC, interruptible high-resolution `Waiter`, `WriterEndpoint` (stale-name → never maps, ready stored last, retire publishes closing first), `ReaderEndpoint` (exact extent + `VirtualQuery`, ready+fresh+compatible, private metadata copy, lifecycle recheck, holds no view on failure), `observe_route` (inspector: R/W/R sampling with bounded retries) |
+| Tools | `tools/ipc/` | `sb-publish`, `sb-consume`, `sb-inspect` (the planned CLI contract) plus test-only options and `sb-testhelper` (squat, deny and hold-name fixtures; refuses to run without `--test-tag`) |
+| Tests | `tests/unit/test_receiver_policy.cpp` (13 cases), `tests/win/test_win_ipc.cpp` (10 cases), `tests/integration/Invoke-IpcScenario.ps1` (19 scenarios) | Integration is opt-in: preset `ipc-win-x64`, label `integration`, `RUN_SERIAL` |
+| Build | `CMakeLists.txt`, `tests/CMakeLists.txt`, `CMakePresets.json` | `platform/win` and `tools/ipc` are added only on WIN32; the core still builds without them |
+
+#### Commands run and outcomes
+
+| Command | Exit | Evidence |
+|---|---|---|
+| `cmake --build out/core --config RelWithDebInfo` (/W4 /WX) | 0 after fixes | Compile errors fixed along the way: missing `wire_ring.hpp`/`clock.hpp` includes, and `sddl.h` included before `windows.h` |
+| Manual smoke test (sb-consume, then sb-publish, then sb-inspect; test tag) | 0 / 0 | 179,584 counter frames verified across two processes, `gaps=0`; inspector showed `ready pid=… W=742 R=741` |
+| `ctest --test-dir out/ipc -C RelWithDebInfo -LE integration` | 0 | 12/12 (M1 suites + `test_receiver_policy` + `test_win_ipc`) |
+| `ctest --preset core-win-x64-asan` | 0 | 11/11 (hot-path allocation test excluded under ASan as before) |
+| `Invoke-IpcScenario.ps1 -Scenario t05-realtime` (first 10-min run, background) | 0 | 600.0 s at 48 kHz/128: 28,790,912 frames verified after attach, 878.9 wraps, `full_drops=0 gaps=0 stale=0 mismatched=0`. This used the consumer built before the stale-heartbeat fix below; the steady-state path is unchanged, and the final suite repeats the run |
+| Same driver with the ASan-built tools: kill-writer-before-commit, kill-reader-before-release, writer-hang, second-writer, denied-access | 0 ×5 | No ASan reports (stderr files empty) |
+| `ctest --preset ipc-win-x64` (all 19 scenarios on final binaries, `RUN_SERIAL`) | 0 | **19/19 passed** in about 13 min. The real-time case on the final consumer: 600.0 s, 28,791,296 frames verified, 878.8 wraps, `full_drops=0 gaps=0 stale=0 mismatched=0`. Log: `out/m2/ctest-ipc-final.log` (ignored) |
+
+#### Two-process evidence (final binaries, isolated `Local\StreamBridgeTest.<tag>` namespace)
+
+| Gate | Scenario | Key result |
+|---|---|---|
+| T05 | accelerated wraps | 2,004 full wraps, 512,768 records. 262,536,704 frames verified = published − first accepted index (exactly once each). Paced/no-drop: `full_drops=0`, `gaps=0`. About 178k records/s |
+| T05 | real time, 10 min | Two passing runs (pre-fix and final binaries), each about 28.79 M frames, no gap, drop, stale or mismatch |
+| T05 | stereo-id (CLI contract: 30 s writer, 20 s reader) | 958,976 frames bit-exact |
+| T05 | overload (reader stalls 1.5 s) | Loss is only ever a forward gap, and it is exactly accounted: gap frames = reported drop delta + stale frames (e.g. 74,112 = 41,344 + 32,768). Drops before attach are a baseline (docs/03) |
+| T06 | reader first, sender first | Both clean. Sender-first attach-to-audio about 25 ms |
+| T06 | second writer / duplicate track | `writer_busy`, never ready (exit 3). The consumer only ever saw the first writer's pid, with no gap |
+| T06 | second reader | Reported "in use" (`reader_busy`) and consumed nothing. The original reader had no gap |
+| T06 | inspector running | Inspector ran continuously during transfer with no effect on the stream. 21 inspections with no reader left R unchanged |
+| T06 | same-account restart | Fresh generation, reattach 291 ms after detach |
+| T06 | routes A + B concurrently | Each consumer verified its own signal from its own writer pid |
+| T06 | repeated attach/detach | 15 readers killed at random points. The abandoned lease was acquired and revalidated 14/14 times, and the final reader was clean |
+| T06 | different logon session | **NOT RUN.** Partial evidence only (unit): an object whose DACL names another logon SID returns `access_denied` (not "absent") to this token, for both reader and writer |
+| T07 | kill writer before W commit / after W commit | The filled but uncommitted slot was never read. The reader detached on heartbeat expiry; the replacement writer waited 7–8 × 100 ms for the old name and then published a fresh generation. Audio resumed 52–275 ms after detach |
+| T07 | kill reader before R commit | Exit 95 at the boundary. The replacement took the abandoned lease, attached at head and had audio in 85 ms. No stale replay. The writer counted the loss (`full_drops>0`) |
+| T07 | reader suspended 500 ms | No overflow (the ring holds 683 ms). 160 records older than 100 ms were skipped, not replayed. Exactly one forward gap. No detach |
+| T07 | writer hang (heartbeat stops 1.5 s) | One heartbeat detach. The stale view was refused at 250 ms polls (3). The reader reattached to the same generation about 1 s after detach |
+| T07 | Audio name already exists | Writer retried every 100 ms (30 polls), reported `waiting_previous_reader` after 2 s, and became ready only after the old object went away (3,049 ms). It never mapped it |
+| T07 | denied access (mapping and lease) | Writer, reader and lease all reported `access_denied`, distinct from absence. Recovery once released |
+
+#### Failures found and fixed this session
+
+1. **Reader attach/detach storm on a hung writer (product defect, fixed).** A dead or hung writer's view stays `ready`. After a heartbeat detach the reader reopened at once, attached, saw the expired heartbeat and detached again: 973 cycles in 1.5 s, each a map and unmap. docs/03 requires "ready, fresh, compatible". Fix: `ReaderEndpoint::open_view` now returns `Status::stale` (holding no view) for an expired or future heartbeat, and the reader backs off 250 ms after a heartbeat detach. Regression: `reader_rejects_ready_mapping_with_expired_heartbeat_and_holds_no_view`. The scenario now asserts a single detach and ≤10 stale polls.
+2. **Test expectations corrected (no product change; my assertions were wrong, not fixtures).**
+   - Overload and suspend: the writer kept dropping after the reader exited. The reader now outlives the writer (`--exit-on-closing`), and the check uses the documented baseline rule.
+   - Abandoned lease: if the killed owner held the only handle, Windows destroys the named mutex and the next reader creates a fresh one. Abandonment is only observable while another handle keeps the name alive, so `sb-testhelper hold-lease-name` provides that handle.
+   - Three vacuous checks (always true) were removed before the first run.
+
+#### Interpretations (no interop change, no fixture change)
+
+1. **Test namespace.** Tools accept `--test-tag T` and then use `Local\StreamBridgeTest.T.v1.<sid>.<bus>.*`. Without it they use the exact product names from docs/03. All automated tests use tags; nothing touched product names.
+2. **Constants docs/03 leaves open:** future-stamp skew 20 ms; waiting retry 250 ms and fault retry 1 s; writer heartbeat every 20 ms (spec: at least every 100 ms).
+3. **"Suspend a reader for 500 ms"** is a scripted stall inside the reader that holds its view and lease. It is not an OS-level thread suspension.
+4. **The inspector** opens the lease mutex names with `SYNCHRONIZE` only to report whether they exist. It never waits on them. This can briefly keep a name alive, which only makes a later acquisition report `abandoned` (full revalidation path).
+5. **Test-signal values** are computed identically in both processes. stereo-id is therefore verified bit-exactly before SRC. The tone checker in `verification/` is for recordings (M4).
+
+#### Not run / still open
+
+- T06 different logon session: needs a second interactive Windows account. Suggested later: sign in as a second standard user (fast user switching), run `sb-publish --route A --test-tag x` there and `sb-consume --route A --test-tag x` here. Expect `not_found` (separate `Local\` namespace) and no audio.
+- CI still never executed (no remote). Integration tests are deliberately not in the default CI job.
+- Elevation mismatch (elevated writer, non-elevated reader) was not tested; all runs were the same non-elevated token.
+
+#### Next reproducible commands
+
+```powershell
+cmake --preset ipc-win-x64
+cmake --build --preset ipc-win-x64
+ctest --test-dir out/ipc -C RelWithDebInfo -LE integration
+ctest --preset ipc-win-x64
+pwsh tests/integration/Invoke-IpcScenario.ps1 -Scenario list
+```
+
+### Session 5 · 19 December 2026 · M3a native OBS receiver
+
+**Commit.** None (not a Git repository).
+
+**Intended outcome.** M3a ([08](../docs/08-delivery.md)): a native libobs audio input `streambridge_audio_v1` that reads one route through the M2 reader and submits exact 10 ms blocks on a 48 kHz grid ([05](../docs/05-obs.md), [06](../docs/06-timing.md)); fed by `sb-publish` in an isolated portable OBS. Exit: T08 and the OBS lifecycle part of T12.
+
+#### Files
+
+| Area | Files |
+|---|---|
+| Core (portable, MIT) | `core/include/sb/playout.hpp`, `core/src/playout.cpp` (stereo FIFO, prime/stream/drain playout, output grid); `core/include/sb/signals.hpp` gained `bursts` (the `audio_check.py` pattern) |
+| Windows (MIT) | `platform/win/include/sb/win/receiver.hpp`, `platform/win/src/receiver.cpp` (`ReceiverEngine`: worker-owned lease/view, atomic control word, status codes, lateness histogram) |
+| Tools | `tools/ipc/sb_receive.cpp` (engine against a verifying sink); `tools/probes/obs-m3a-driver/driver-main.c` (test-only host driver, GPL); `tools/scripts/Invoke-ObsM3aTrial.ps1` |
+| OBS adapter (GPL-2.0-or-later) | `adapters/obs/` from a clean export of the pinned template; `src/plugin-main.cpp`, `src/streambridge-source.{hpp,cpp}`, `data/locale/en-US.ini`, `buildspec.json`, `CMakeLists.txt`, `README.md` |
+| Tests | `tests/unit/test_playout.cpp` (9 cases); `test_receiver_policy.cpp` +1 (bursts envelope); 8 `m3a-*` scenarios in `tests/integration/Invoke-IpcScenario.ps1`, registered in CTest with label `M3a` (existing scenarios relabelled `M2`) |
+
+No interop change: the mapping, names, IDs and decoders are untouched, so no decision-log entry was needed.
+
+#### Design as built
+
+- One `ReceiverEngine` per source; host callbacks (`update`, `activate`, `deactivate`) only store a 4-bit route, an active bit and a revision into one atomic word. The worker owns the lease, the view and every `obs_source_output_audio` call. `destroy` signals and joins; libobs 31.1.1 calls `info.destroy` from `obs_source_destroy_defer` without holding the source's audio or filter mutex (read in `.deps/obs-studio-31.1.1/libobs/obs-source.c`).
+- `obs_source_output_audio` copies the planes synchronously (`process_audio` → `copy_audio_data`), so the worker submits from its own preallocated arrays.
+- Grid: anchor t0 = max(now, last stamp + 10 ms); block k is stamped t0 + k·10 ms and due at t0 + (k+1)·10 ms. Up to 3 late blocks are caught up; more is a timing discontinuity (skip to live, re-anchor). Prime to 1,920 frames, hard ceiling 4,800, drain to silence after 25 ms without input.
+- Inactive (source hidden/not in any active scene) releases the reader lease and the view, so another reader can take the route.
+- Host format is rechecked once a second; anything but 48 kHz stereo gives `FORMAT` and no attachment. A writer rate other than 48 kHz gives `RATE` (SRC is M5).
+- Status text and counters are visible in the property sheet (read-only text + Refresh) and through the source proc `streambridge_status` (used by the driver).
+
+#### Commands run and outcomes
+
+| Command | Exit | Result |
+|---|---|---|
+| `cmake --build out/ipc --config RelWithDebInfo` | 0 | /W4 /WX clean |
+| `ctest --test-dir out/ipc -C RelWithDebInfo -LE long` | 0 | **39/39** (13 unit incl. Win32, 18 M2 scenarios, 8 M3a scenarios). Log `out/m3a/ctest-all-but-long.log` |
+| `cmake --preset core-win-x64-asan`, build, `ctest --preset core-win-x64-asan` | 0 | 12/12 |
+| 8 `m3a-*` scenarios with the ASan-built tools (`-BinDir out/core-asan/tools/ipc/RelWithDebInfo`, 14.38 toolset bin on PATH) | 0 ×8 | All PASS; 41 stderr files, all empty, 0 ASan reports |
+| `cmake --preset windows-x64-local && cmake --build --preset windows-x64-local` in `adapters/obs` | 0 | `streambridge-obs.dll` at /W4 /WX; imports only `obs.dll`, ADVAPI32, KERNEL32 and the VC/UCRT runtime |
+| `pwsh tools/scripts/Invoke-ObsM3aTrial.ps1` (host `out/hosts/obs-33.0.3`) | 1, then 0 | First run: one driver check failed (see Fixes). Rerun: **PASS**. Evidence `out/m3a/trial-obs-33.0.3-20261219-164638/` |
+| `pwsh tools/scripts/Invoke-ObsM3aTrial.ps1 -HostRoot out/hosts/obs-33.1.0-beta1` | 0 | **PASS**. Evidence `out/m3a/trial-obs-33.1.0-beta1-20261219-165230/` |
+
+M3a two-process scenarios (engine + `sb-receive` verifying sink, test namespace): basic (late p50 300 µs, p95 600, p99 900, max 1,512 µs; submit max 67 µs; every block 480 frames on an exact grid; counter continuous), deactivate (lease free while inactive: a probe reader attached and verified 38,144 frames; rapid reactivation monotonic), route change A→B, publisher kill/restart (STALE, no stale replay), 44.1 kHz host (FORMAT, no attach), busy route (BUSY, no takeover), host stalls of 25 ms (caught up) and 300 ms (re-anchored), quiet publisher (drain, QUIET, resume).
+
+#### Host trial (T08 + T12 lifecycle), isolated portable OBS
+
+The trial copies the extracted portable host to `out/m3a/host-<version>`, writes a scene collection with one `StreamBridge A` source in the program scene and **no global audio devices**, stages `streambridge-obs` and the test-only driver, and starts `sb-publish` when the driver asks for it. Staging, configuration, logs and the recording were written only under `out/` (the adapter build tree `adapters/obs/build_x64` and `.deps` are Git-ignored); production OBS, `%APPDATA%\obs-studio` and `%ProgramData%` were not touched. The receiver uses production route names (it has no test namespace); the script refuses to run if route A exists in the logon session.
+
+| Check | 33.0.3 | 33.1.0-beta1 |
+|---|---|---|
+| Source ID, flags `AUDIO\|DO_NOT_DUPLICATE` (0x82), host 48 kHz stereo, active in program | ok | ok |
+| Idle, no publisher: status WAIT, mix track 1 exact zero | 67,584 frames, 0 non-zero | 68,608, 0 |
+| Counter at the source capture callback, 3 s | 137,280 frames, 0 mismatches, 1 span, timestamps monotonic | 136,320, 0, 1 |
+| Mute: callbacks flagged muted, track 1 silent, source still LIVE | 96/96, 0 non-zero | ok |
+| Track selection 1 → only track 1; 2 → only track 2 | ok | ok |
+| Gain filter −6 dB: exact counter recovered after ÷10^(−6/20); removed → exact again | 45,600 frames, worst float residual 0.0785 counts | 45,120, 0.0789 |
+| Live stats | gaps 0, starvations 0, late p99 800 µs, max 2,815 µs, submit max 339 µs | 0, 0, 600 µs, 2,206 µs, 119 µs |
+| Publisher closes first → WAIT | ok | ok |
+| Track-1 recording (raw `ffmpeg_output`, WAV PCM16) → `audio_check.py check` | passed: 12 markers, 0 ms relative error, −20.0 dBFS, other tone −116.24 dBc | passed, −116.47 dBc |
+| 100 private sources created on route A, activated, removed during output (variants: duplicate reference/"Add Existing", gain filter, property sheet + route change while active, hide-then-remove) | 100/100 LIVE, worst time to LIVE 93 ms, worst removal 906 µs | 100/100, 93 ms, 474 µs |
+| Worker join inside `destroy` (101 destroys from the module log) | worst 613 µs | worst 420 µs |
+| Resources cycles 10 → 100 | private +100 KiB, handles −12, threads −3 | ok |
+| Scene source Off → A again → LIVE; graceful close; both modules unloaded; no crash file | ok | ok |
+
+#### Fixes and interpretations
+
+- **Driver threshold (test bug, not product).** The first 33.0.3 run failed one check: the gain-filter test required an absolute residual below 0.01 count, but float32 rounding of a 24-bit counter × 0.501 is up to ~0.08 count. That threshold also could not detect a missing filter. Replaced by a discriminating check: divide by the gain, round, and require the exact counter sequence (needs residual < 0.5; an unfiltered signal steps by ~2 per frame). No fixture was changed.
+- **ASan tools outside CTest.** ASan-built tools first failed to start (0xC0000135, then 0xC0000139 with the 14.52 runtime on PATH). The ASan tree was configured with the 14.38 toolset (as CTest's `ENVIRONMENT_MODIFICATION` shows); with the 14.38 bin directory on PATH all scenarios ran. Mismatched DLL copies made during diagnosis were deleted.
+- Placeholder null write in the first draft of the driver's mix callback was removed before the first build.
+
+#### Not run / open
+
+- T12 steps that need the OBS frontend UI: Studio Mode, frontend transitions, opening Properties by hand. The equivalent libobs calls were exercised (private scenes on output channel 8, `obs_source_properties`, duplicate scene references); a manual GUI pass remains open.
+- Optional 48-frame fades at discontinuities are not implemented (M6 fault matrix).
+- `t05-realtime` (10 min) was not rerun this session; it passed at the end of session 4 and no M2 code changed.
+- T06 different-logon case still NOT RUN. CI never executed on a hosted runner.
+
+**Next.** M3b (done in Session 6 at harness level).
+
+### Session 6 · 19 December 2026 · M3b VST3 sender (SDK harness)
+
+Intended outcome: docs/08 M3b exit T09–T10 at harness level. Cubase was not used, so Cubase qualification stays open, as 08 allows.
+
+#### Files
+
+- Core (no SDK): `core/include/sb/sender.hpp`, `core/src/sender.cpp`. These hold the bounded callback logic: parameter queue scan with a 64-point cap, config word CAS against the pre-queue snapshot, publication token, mode gating, pass-through first, and capture. Tests: `tests/unit/test_sender.cpp` (16 cases) and a new case in `tests/unit/test_hotpath_alloc.cpp` (0 allocations in 100k `process` calls).
+- Windows worker: `platform/win/{include/sb/win,src}/sender_worker.*`. It owns the lease, generation, run word, heartbeat, drain, stale drop, route change, latched conflict and the optional JSON trace. Tests: `tests/win/test_sender_worker.cpp` (7 cases).
+- VST3 adapter: `adapters/vst3/` (CMakeLists, `source/{ids.hpp,version.h,factory.cpp,processor.*,controller.*}`, `resource/info.rc`). Published FUIDs, ParamIDs 100/101 and the 16-byte `SBST` state follow docs/04.
+- Test host: `tools/vst3host/sb_vst3_host.cpp` (`sb-vst3-host`; SDK hosting classes; loads the bundle by path). It runs a real-time paced loop with timeline actions, a null test on every block and the contract checks.
+- Integration: `tests/integration/Invoke-SendScenario.ps1` (9 scenarios, registered in the `out/send` CTest with label M3b). `tools/ipc/sb_consume.cpp` gained `--counter-offset` (absolute host-frame counter, constant offset per run) and `--levels` (per-second peak dBFS).
+
+#### Commands run and outcomes
+
+| Command | Exit | Result |
+|---|---|---|
+| `cmake -S adapters/vst3 -B out/send -G "Visual Studio 17 2022" -A x64` | 0 | SDK 3.8.1 in-tree; plug-in links and the user Common Files target forced OFF |
+| `cmake --build out/send --config RelWithDebInfo` | 1 | The SDK defines only Debug/Release; Release is used |
+| `cmake --build out/send --config Release` (first attempts) | 1 | Fixed: non-constexpr FUID in the factory (now `DECLARE_UID`); SDK header C4458 under /WX (`/wd4458` on the plug-in target only); host missing SDK hosting sources (validator's list added) |
+| `cmake --build out/send --config Release` | 0 | Post-build validator: **47 passed, 0 failed** |
+| `validator.exe <bundle>` / `-l` / `-e` | 0/0/0 | **47/0, 47/0, 537/0**. Output saved in `out/m3b/validator/` (not in Git) |
+| `ctest --test-dir out/send -C Release` | 0 | **11/11**: 2 validator runs + 9 send scenarios (71.7 s) |
+| `ctest --test-dir out/ipc -C RelWithDebInfo -LE long` | 0 | **41/41** |
+| `cmake --build --preset core-win-x64-asan && ctest --preset core-win-x64-asan` | 8 → 0 | First run: ASan heap-use-after-free in **test code** (below); after the fix 14/14 |
+
+Bundle layout: `out/send/VST3/Release/streambridge-send.vst3/Contents/{x86_64-win/streambridge-send.vst3, Resources/moduleinfo.json}`. The validator reports processor cid `B1D65FF0074444FAA72CEF6EF031DF59` with subcategory `Fx`, controller `632FEA21368D4BBCB4C68B2AC3BD78B0`, 1 audio in → 1 out and no event buses. Afterwards both real VST3 folders hold 0 `streambridge` entries.
+
+#### Harness evidence (host process + independent `sb-consume`, product names, route A/B checked absent first)
+
+Every scenario also checked three things: the host's output was bit-identical to its input on every sample, output silence flags equalled the input flags, and `process` returned `kResultOk`.
+
+| Scenario | Key result |
+|---|---|
+| m3b-basic (32-bit, 128) | 21 contract checks (params, latency 0, kNoTail, kIsNeverPrefetchable, 32/64, mono/5.1 rejected, buses, state round trip, bad version/truncation rejected, **inactive instance with route A creates no mapping or lease**). Reader: 284,928 of 288,000 frames exact (attach skips earlier data), one writer = host PID, 0 gaps, 1 run |
+| m3b-double-variable | `kSample64`, blocks 1…2048 cycling; reader exact, 0 gaps |
+| m3b-modes | kPrefetch 1 s, kOffline 1 s, `setProcessing(false)` 1 s: reader frames ≤ real-time frames and ≥ them − 1 s attach; ≥ 3 runs; 0 gaps within runs |
+| m3b-bypass | ~2 s bypass not sent; bypass on/off in one block and the A→C→A ramp in one block each invalidate the run; final state route A |
+| m3b-level | stereo-id source, gain 0.5 applied *before* the insert: reader peak −20.00 → **−26.02 dBFS** on both channels |
+| m3b-duplicate | second instance on A activated 500 ms later: one run, exact counter, no takeover |
+| m3b-restore | `setState(B)` from another thread while processing: A closed, B carried exact audio, `getState` = B |
+| m3b-reactivate | `setActive(false/true)`: retire + new generation, reader followed |
+| m3b-flush | route chosen by a zero-frame, bus-less flush: publishing starts after it |
+
+The worker trace (`SB_SEND_REPORT_DIR`, one JSON line per deactivate) records calls per mode, min/max block, suppressed blocks, queue overflows, restore races, runs, generations and drop counters. Sample from a harness run: `realtime_calls 1068, offline_calls 215, min_block 1, max_block 256, runs 3`.
+
+#### Fixes and interpretations
+
+- **ASan, test bug.** `SB_CHECK_EQ(r.drain()[0].first_frame, 0u)` bound a reference into a temporary vector. The result is now stored first. Product code was not involved.
+- **Worker, product bug (unit test).** A route prepared before the first callback stayed in CLAIMING. `claim()` now reports connected-waiting.
+- **Duplicate activation order.** If both instances activate in the same instant, either worker may win the lease. The contract is one publisher with no takeover, not "first created wins". The scenario staggers activation by 500 ms (the duplicate-track case). Unit test `test_sender_worker` covers the latch and the Off→route re-claim.
+- **Configurations.** The SDK limits `CMAKE_CONFIGURATION_TYPES` to Debug/Release, so the send tree uses Release. The core and IPC trees keep RelWithDebInfo.
+- No interop, fixture or decision-log change.
+
+#### Not run / open
+
+- **Cubase qualification (T09/T10 in a real host) NOT RUN.** This is a manual step that only the user can perform. Do not copy into a real VST3 folder. Add `out\send\VST3\Release` as an extra VST3 path in Cubase's Plug-in Manager on a test project, start Cubase with `SB_SEND_REPORT_DIR` pointing at an existing scratch folder, insert StreamBridge Send post-fader on a stereo track, choose route A and run `sb-consume --route A --levels --json`. Then exercise fader, bypass, offline export, stop/start, duplicate track and project reopen. Keep the trace JSON and fill in [trial-template](trial-template.md).
+- The OBS T12 GUI parts, 48-frame fades (M6), T06 cross-logon and CI are all still open from earlier sessions.
+- The VST3 adapter is not built under ASan. Its callback logic is the ASan-covered core.
+
+**Next.** Cubase qualification by the user; then M4 (connect both plug-ins, first recorded slice).
+
+### Session 7 · 19 December 2026 · M4 first recorded vertical slice (harness level)
+
+The user chose to skip the manual Cubase pass ("if this is something that's going to take a long time, then let's just move on"). The M3b and M4 Cubase legs are therefore **deferred, not run**. The sender side of M4 is the real `streambridge-send.vst3` loaded by the SDK test host. The receiver side is the real `streambridge-obs.dll` in isolated portable OBS.
+
+#### Files
+
+- `tools/vst3host/sb_vst3_host.cpp` gained four things:
+  - `--input-wav`: a 48 kHz stereo PCM16/float32 clip played once at unity gain, with silence before and after.
+  - `--start-file` / `--stop-file` triggers.
+  - `--save-state` / `--load-state`: the plug-in's `getState` bytes are written to a file and fed back through `setState`, which stands in for reopening the project.
+  - Per-call `process` timing: maximum, and count of calls over 1 ms. The host also counts late blocks (its own pacing).
+- `tools/probes/obs-m3a-driver/driver-main.c` has an M4 mode (`SB_DRV_MODE=m4`). It waits for LIVE, records mix track 1 to a 16-bit WAV, asks for the clip, records 14.5 s, and checks for no gap, starvation or reattach during the take. The M3a mode is unchanged and is selected by default.
+- `tools/scripts/Invoke-M4Trial.ps1` runs the drill twice on one isolated host copy:
+  - **take 1:** fresh state, route A.
+  - **take 2:** a new host process restores take 1's saved state bytes, and a new OBS loads the collection OBS itself saved on exit.
+  - In each take OBS is closed gracefully while the sender keeps playing. The script then runs `audio_check.py` on each recording.
+
+#### Commands run and outcomes
+
+| Command | Exit | Result |
+|---|---|---|
+| `cmake --build out/send --config Release --target sb-vst3-host` | 0 | Clean under /W4 /WX |
+| Smoke: host + `sb-consume --levels`, clip triggered at 2 s | 0 | Reader −20.00 dBFS for 12 s, null test 0 mismatches, `process` max 88 µs; state file `SBST…01…` reloads as route A |
+| `pwsh tools/scripts/Invoke-M4Trial.ps1 -HostRoot out\hosts\obs-33.0.3` (first) | 1 | Script bug only: `-match` on an array passed to a `[bool]` parameter. Take 1 had already passed in OBS |
+| same, after the fix | 0 | **PASS**, both takes |
+| `pwsh tools/scripts/Invoke-M4Trial.ps1 -HostRoot out\hosts\obs-33.1.0-beta1` | 0 | **PASS**, both takes |
+| `ctest --test-dir out/send -C Release` | 0 | 11/11 after the host changes |
+
+#### Evidence (outside Git: `out/m4/trial-obs-33.0.3-20261219-181738`, `out/m4/trial-obs-33.1.0-beta1-20261219-181824`)
+
+| Host | Take | audio_check | Receiver during take | Sender over the whole run (incl. OBS close) |
+|---|---|---|---|---|
+| 33.0.3 | 1 | pass, 12 bursts, 0 ms spacing error, −20.0/−20.0 dBFS, −108.39 dBc | LIVE, gaps/starvations/reattach +0, late p99 800 µs | 919,552 frames bit-exact, `process` max 198.8 µs, 0 over 1 ms |
+| 33.0.3 | 2 (reopen) | pass, same, −108.66 dBc | +0 / +0 / +0, late p99 800 µs | 927,744 frames bit-exact, max 99.8 µs, 0 over 1 ms |
+| 33.1.0-beta1 | 1 | pass, −108.39 dBc | +0 / +0 / +0, late p99 700 µs | 1,042,432 frames bit-exact, max 29.6 µs, 0 over 1 ms |
+| 33.1.0-beta1 | 2 (reopen) | pass, −108.63 dBc | +0 / +0 / +0, late p99 600 µs | 913,408 frames bit-exact, max 115.5 µs, 0 over 1 ms |
+
+Reopen checks:
+- After take 1, the collection OBS saved still holds exactly one `streambridge_audio_v1` source named "StreamBridge A" on route 1.
+- In take 2 the plug-in's route came only from the saved state bytes (`state_loaded` = route A).
+
+Every OBS close was graceful, both modules unloaded, and no crash report was written.
+
+#### Interpretations
+
+- **Not the full Cubase drill.** The sender host is the SDK test host, not Cubase. The drill's Cubase-specific steps did not happen: master post-fader insert, project reopen in Cubase, and no normalization or limiter. "Reopen" is modelled by `getState`/`setState` bytes through a new host process. "Removing OBS cannot interrupt Cubase" is shown at the callback level only: bit-exact output and per-call time while the receiver closed.
+- **Host "late blocks" (10–18 per run).** These count the test host's own `Sleep`-based pacing overshooting one block. They are not plug-in time and do not affect the result.
+- The recording is 16-bit PCM WAV written by OBS's `ffmpeg_output`. That is lossless, so no ffmpeg/ffprobe decode step was needed. ffmpeg is not installed and was not downloaded.
+- No interop, fixture or decision-log change.
+
+#### Not run / open
+
+- **Cubase legs of M3b (T09/T10) and M4 (T11 in Cubase): DEFERRED by the user.** The steps written for M3b still apply: add a custom VST3 path or copy into the user VST3 folder by hand, set `SB_SEND_REPORT_DIR`, run `sb-consume`, then run the drill from docs/09 with OBS recording.
+- Same open items as before: OBS T12 GUI parts, fades (M6), T06 cross-logon, CI.
+- The M3a trial was re-run after the driver gained its M4 mode: `Invoke-ObsM3aTrial.ps1 -HostRoot out\\hosts\\obs-33.0.3` gave **M3a HOST TRIAL PASS** (`out/m3a/trial-obs-33.0.3-20261219-182107`).
+
+**Next.** M5 clock and fidelity.
+
+### Session 8 · 19 December 2026 · M5 clock and fidelity
+
+Intended outcome: the converted receiver path from docs/06 (persistent libsamplerate state, drift controller, quiet/tail rules) with the T13–T16 checks, 44.1/96 kHz senders enabled, and the OBS adapter on the converted path. Not a Git checkout; nothing committed.
+
+#### Files
+
+- New: `core/include/sb/drift.hpp`, `core/src/drift.cpp` (constants, `Converter` interface, reference `LinearConverter`, `DriftController` exactly as the docs/06 pseudocode); `converter/` (`sb-libsamplerate` static C target from the pinned 0.2.2 sources, SINC_MEDIUM only; `sb-src` with `SrcConverter`); `tests/support/clock_sim.hpp` (fake-clock simulator: jitter, block-quantized visibility, ppm, loss, pauses, steps, route swap); `tests/unit/test_drift.cpp`, `test_src_fidelity.cpp`, `test_src_faults.cpp`, `test_clock_harness.cpp`.
+- Changed: `core/include/sb/playout.hpp`, `core/src/playout.cpp` (converted path: bounded chunked conversion, ceiling before append, non-finite check, controller on regular streaming ticks only, quiet pad/drain/rejoin, cadence-based quiet time); `platform/win/.../receiver.*` (optional converter, per-tick staging and a single push, per-rate drain bound, catch-up submissions re-drain, M5 counters, status text with rate and ppm); `adapters/obs` (one `SrcConverter` per source, created in `create`, destroyed after the worker joins; status proc gains rate/ppm/depth/pads; links `sb-src`); `core/include/sb/sender.hpp` (capture at 44100/48000/96000); `tests/unit/test_sender.cpp`, `tests/win/test_sender_worker.cpp` (88.2 kHz now the transparent case; new 44.1/96 capture test); `tools/ipc/sb_receive.cpp` (`--src`: product converter, records output, flat-top tone analysis, live correction stats; stall via high-resolution timer); `tools/ipc/sb_publish.cpp` (`--lead-ms` zeros before the signal); `tools/ipc/CMakeLists.txt`; `tests/integration/Invoke-IpcScenario.ps1` (`m5-rates`, `m5-quiet`; host-stall catch-up bound ≤ 2); `tools/probes/obs-m3a-driver/driver-main.c` (tone analysis replaces the exact counter, three sender rates, M5 counters logged, M4 settle time); `tools/scripts/Invoke-ObsM3aTrial.ps1` (tone dispatch, bursts lead-in, only this launch's OBS log); `cmake/dependencies.lock.json` (libsamplerate linkage); `docs/01-product.md` (decision R1); `docs/06-timing.md` (quiet rule).
+
+#### Commands run and outcomes
+
+| Command | Exit | Result |
+|---|---|---|
+| `cmake --build out/ipc --config RelWithDebInfo` | 0 | Clean at /W4 /WX |
+| `ctest --test-dir out/ipc -C RelWithDebInfo` (with `SB_M5_OUT=out/m5/t13`) | 0 | 46/46 including the 10 min `t05-realtime` and T13 (both engines) |
+| `ctest ... -L M5 -E test_` after adding the scenarios | 0 | `ipc_m5-rates`, `ipc_m5-quiet` 2/2 |
+| `cmake --build --preset core-win-x64-asan`, `ctest --preset core-win-x64-asan -E clock_harness` | 0 | 17/17 (T13 is excluded under ASan for time; it ran in the RelWithDebInfo tree) |
+| `Invoke-IpcScenario.ps1` `m5-rates`, `m5-quiet`, `m3a-host-stall` with ASan tools (14.38 bin on PATH) | 0 ×3 | PASS, 11 stderr files all empty |
+| `cmake --build out/send --config Release`, `ctest --test-dir out/send -C Release` | 0 | 11/11 (validator + 9 send scenarios + unit) |
+| `cmake --build --preset windows-x64-local` in `adapters/obs` | 0 | `streambridge-obs.dll` with libsamplerate statically linked |
+| `Invoke-ObsM3aTrial.ps1` (33.0.3) | 0 | M3a HOST TRIAL PASS (`out/m3a/trial-obs-33.0.3-20261219-193221`) |
+| `Invoke-ObsM3aTrial.ps1 -HostRoot out\hosts\obs-33.1.0-beta1` ×4 | 1, 0, 0, 0 | First run failed `audio_check` (see below); next three PASS (`...-195159` and two later) |
+| `Invoke-M4Trial.ps1` (33.0.3) | 0 | M4 TRIAL PASS, both takes (`out/m4/trial-obs-33.0.3-20261219-195750`) |
+| `sb-publish --ppm` → `sb-receive --src`, 150 s, three pairs at once | 0 | see evidence (`out/m5/proc`) |
+
+#### Evidence
+
+- **T13 fake clock** (`out/m5/t13`): 60 cases each = rates 44.1/48/96 × blocks 64/128/256/512 × ±250, ±100, 0 ppm. Reference linear: 60/60, depth 1424..2479, worst |mean − injected| 4.57 ppm (180 s). libsamplerate-0.2.2 SINC_MEDIUM: 60/60, depth 1424..2435, worst 6.46 ppm (120 s). Negative control (−250 ppm, feedback off, 360 s) starves with both engines.
+- **T14**: +1000 ppm clamps at +500 and overruns (counted); −1000 ppm clamps at −500 and starves (counted). 20 ms pauses catch up (8 frozen catch-up renders), a 200 ms pause rebases once and re-converges. Forward and backward clock steps pass, as does 1% loss (219 gaps). Route replacement leaves 0.0000 old-route signal.
+- **T15**: sweep 50 Hz–15 kHz at 44.1/48/96 kHz, worst gain error 0.0000 dB, no opposite-channel signal. Identity, polarity and mono kept. Impulse, full-scale and silence pass. Modulation under active correction (251 ppm): residual against a fitted tone −115 dB.
+- **T16**: after a 5 s suspension the pulse and burst energy are within 0.00 dB at all three rates, with 3 pads/3 drains/0 starvations. The zero-block sequences need no pad at all. The rejoin case (new input during the tail drain) keeps the tail: 2 pads, 1 rejoin.
+- **Real processes** (one QPC, so drift is injected by the publisher), 150 s:
+
+  | Sender | Injected | Last-30 s mean | Level | Other tone | Breaks |
+  |---|---|---|---|---|---|
+  | 44.1 kHz / 512 | +150 ppm | +151.8 ppm | ≤ 0.0015 dB | −106 dBc | 0 |
+  | 48 kHz / 128 | −120 ppm | −121.1 ppm | ≤ 0.002 dB | −106 dBc | 0 |
+  | 96 kHz / 256 | +250 ppm | +250.0 ppm | ≤ 0.002 dB | −106 dBc | 0 |
+
+  Pre-pop depth stayed within 783–3052 frames.
+- **OBS (both hosts)**: L 997 / R 1499 Hz within 0.001 dB at 44.1, 48 and 96 kHz senders, other tone ≈ −106 dBc, no exact-zero holes, timestamps monotonic. The −6 dB gain filter measured −5.999 dB and was restored to +0.001 dB. Mute, track selection and idle silence pass as in M3a. 100 lifecycle cycles: worst removal 710 µs. T08 recording: 1 ms spacing error, −107 dBc.
+- **M4 through the converter**: both takes pass `audio_check.py` (1 ms, −101.7/−103.4 dBc). The monitor path stayed bit-exact before, during and after OBS closed. `process` max 225 µs.
+
+#### Findings and fixes
+
+- **Fixed 25 ms quiet rule falsified (decision R1).** At 44.1 kHz / 512 frames, 2–3 mid-stream pads per 150 s (2.9 ms holes and a controller reset each). Cause: about one tick in seven has no new 11.6 ms block, so an 18 ms system-wide stall crosses 25 ms. Change: quiet time = max(25 ms, 2 × the longest single-tick input burst of the span + 10 ms). Reproducer `quiet_threshold_follows_sender_cadence_512_at_44100` fails with 6 pads under the old rule and passes now. Re-trial: 0 pads.
+- **Catch-up submissions now re-drain.** docs/06 judges new input per tick, and a catch-up submission is a tick. Instrumentation showed none of the early drains began on a catch-up tick, so this is consistency, not the cause.
+- **Cold-start correction transient.** Priming overshoots B by up to one tick of input (≤ 10 ms). The specified controller sheds it at up to 500 ppm over roughly the first 10–20 s (logged: +330 → +90 ppm over 20 s). A 12-burst clip started right after connection drifted 5 ms, beyond `audio_check.py`'s 3 ms. The checker and the controller are unchanged. The harness now follows T11's "allow both sides to connect": a 20 s lead-in of real zeros for T08 and a 20 s settle before the clip in M4. **For the Cubase T11 drill: wait about 20 s after OBS shows LIVE before playing the clip.**
+- **OBS driver content checks are no longer bit-exact.** Since M5 the product always converts, so exact-counter recovery in OBS is impossible ("no blanket claim of bit transparency on the converted path"). They were replaced by tone level/isolation/continuity checks with tighter numeric limits (±0.5 dB, < −60 dBc, no ≥ 1 ms hole, filter ±0.05 dB). Bit-exact transport is still proven without OBS by the eight `ipc_m3a-*` scenarios (raw path), which are unchanged.
+- **Test tooling fixes.**
+  - The `sb-receive` host stall used a `Sleep(1)` loop that overshot by up to 15.6 ms and made `m3a-host-stall` flaky; it now uses a high-resolution timer. That scenario's catch-up bound became ≤ 2 blocks (docs/06 allows up to three submissions per turn).
+  - The M3a trial script read a previous run's OBS log; it now takes only this launch's log. This one stale-log run had OBS (started by the script) stopped forcibly. It is not counted.
+  - Tone analysis uses a flat-top window: Hann read −3.27 dB for a tone 500 ppm (0.75 bin) off.
+- **Open observation.** One of four 33.1.0-beta1 trials had a single 22 ms forward step between bursts 10 and 11, plus one −70 dBc window, in the T08 recording. OBS logged no buffering change in that window, and that run predates the per-2-s receiver counters now logged. Three later runs on the beta were clean with all counters at 0. The cause is not established (receiver vs. OBS output path).
+- `ipc_m3a-deactivate` failed once while 75 s converter trials were loading the machine. Every summary value in its logs was within bounds, and it passed in the next 7+ runs. The cause is not established.
+
+#### Not run / open
+
+- **Real independent clocks.** Every process trial here shares one QPC, with drift injected by the publisher. The Cubase/ASIO-vs-OBS leg (and M3b/M4 Cubase legs) is DEFERRED by the user.
+- 48-frame fades at abrupt dropouts (docs/06 assigns them to M6). Quiet-rule behaviour with Cubase ASIO-Guard block patterns (R1 "revisit").
+- T13 under ASan (excluded for run time). OBS T12 GUI parts, T06 cross-logon, CI.
+
+**Next.** M6 fault matrix and multi-route checks.
+
+### Session 9 · 19 December 2026 · M6 fault matrix and multi-route
+
+Intended outcome: docs/08 M6. That covers A–H with route-change snapshots, explicit conflict visibility, conditional retries, application restart, inactive/active behaviour, injected mapping errors, a live callback never touching a retired view, duplicate routes, four unrelated streams, and statuses in host-native controls. Exit: T05–T12 again plus T17–T18, every recovery path terminates cleanly, all loss is visible, idle CPU does not grow with reconnection time. Not a Git checkout; nothing committed.
+
+#### Files
+
+- New: `tests/win/test_receiver_log.cpp` (worker never writes the log; queue is throttled and ordered).
+- Changed:
+  - `core/include/sb/playout.hpp`, `core/src/playout.cpp`: 48-frame linear fade-out of the remaining audio on an abrupt fault (gap, overrun, stale, timing) and on a starvation, then a fade-in on recovery. Converted path only. Route change, suppression and stop cut immediately and keep the next attack. The raw transport path is never faded. New `fade_outs`/`fade_ins` counters.
+  - `core/include/sb/sender.hpp`: `SenderShared::tx_status`.
+  - `platform/win/.../sender_worker.*`: publishes its status to `tx_status`. `instance_token`. One `sender_transition` line on entry to CONFLICT/FAULT in the optional user-initiated report. The report gains `instance` and `status`.
+  - `adapters/vst3/source/{ids.hpp,controller.cpp,processor.*}`: read-only Status `ParamID 102` (decision R2). The instance token is computed in the constructor. `process()` forwards a changed status through `outputParameterChanges`.
+  - `platform/win/.../receiver.*`: last error, fade counters, throttled transition log in a 16-slot lock-free queue with `ReceiverEngine::pop_log_line`, and `describe_details()` (docs/02 diagnostics text).
+  - `adapters/obs/src/streambridge-source.cpp`: a "details" text-info block in the properties and in Refresh. `video_tick` writes the queued transition lines to the OBS log.
+  - `tools/vst3host/sb_vst3_host.cpp`: contract expects 3 parameters, with a Status check. It supplies `outputParameterChanges`, forwards Status to the controller like a host, emits `status_param`, and has a `--no-output-params` A/B switch.
+  - `tools/ipc/sb_publish.cpp`: `--tone-hz`.
+  - `tools/ipc/sb_receive.cpp`: `--tone-hz`, `--other-hz` cross-talk analysis with a dominant tone per window, `--route-script`, `--cpu-every-ms` (`QueryProcessCycleTime`), and `--trace-submits`. Status events carry `t_ms`. It also emits span start values and the queued log lines.
+  - `tools/ipc/sb_testhelper.cpp`: `suspend-pid`, and `corrupt` with run-mode, run-zero, version, write-ahead and read-back (held). Test namespace only.
+  - `tests/integration/Invoke-IpcScenario.ps1`: 7 `m6-*` scenarios.
+  - `tests/integration/Invoke-SendScenario.ps1`: Status checks in `m3b-basic` and `m3b-duplicate`.
+  - `tests/CMakeLists.txt`.
+  - `tests/unit/test_drift.cpp`: 4 fade tests.
+  - `tests/win/test_sender_worker.cpp`: conflict → `tx_status`, one transition line with the token.
+  - `tools/probes/obs-m3a-driver/driver-main.c`: checks the properties diagnostics block.
+  - `docs/01-product.md` (R2), `docs/04-vst3.md` (Status parameter), `docs/05-obs.md` (`video_tick` logging rule).
+
+#### Commands run and outcomes
+
+| Command | Exit | Result |
+|---|---|---|
+| `cmake --build out/ipc --config RelWithDebInfo` | 0 | Clean at /W4 /WX |
+| `ctest --test-dir out/ipc -C RelWithDebInfo` (first full run) | 8 | 54/55: `ipc_m3a-host-stall` failed. A defect introduced here (see findings) |
+| `Invoke-IpcScenario.ps1 -Scenario m3a-host-stall` ×6 / with the fix ×5 | — | 0/6 → 5/5 PASS; the M5-era binaries passed 3/3 on the same machine |
+| `ctest --test-dir out/ipc -C RelWithDebInfo` (second full run) | 8 | 55/56: `ipc_m6-inject` race in the test fixture (see findings); fixed, then 4/4 standalone and in CTest |
+| `ctest --test-dir out/ipc -C RelWithDebInfo` (final full run) | 0 | 56/56, including the 10 min `t05-realtime`, all 7 `m6-*` scenarios and `test_receiver_log` (1086 s) |
+| `cmake --build --preset core-win-x64-asan`, `ctest --preset core-win-x64-asan -E clock_harness` | 0 | 18/18 |
+| `Invoke-IpcScenario.ps1` with ASan tools (`out/core-asan/tools/ipc/RelWithDebInfo`): `m6-route-storm`, `m6-four-routes`, `m6-inject`, `m6-freeze-receiver`, `m6-freeze-both`, `m6-rate-change`, `m3a-host-stall`, `m3a-route-change` | 0 ×8 | PASS; 41 stderr files, all empty |
+| `cmake --build out/send --config Release`, `ctest --test-dir out/send -C Release` | 0 | 11/11; validator 47/0, `-e` 537/0 with the 3-parameter controller |
+| `Invoke-ObsM3aTrial.ps1` (33.0.3) | 0 | M3a HOST TRIAL PASS (`out/m3a/trial-obs-33.0.3-20261219-213028`) |
+| `Invoke-ObsM3aTrial.ps1 -HostRoot out\hosts\obs-33.1.0-beta1` | 0 | PASS (`out/m3a/trial-obs-33.1.0-beta1-20261219-213227`) |
+| `Invoke-M4Trial.ps1` (33.0.3) | 0 | M4 TRIAL PASS, both takes (`out/m4/trial-obs-33.0.3-20261219-213415`) |
+| `sb-vst3-host` A/B, 15 s ×3 with and without `outputParameterChanges` | 0 | `process` max 34–161 µs with vs 102–119 µs without: no measurable cost |
+
+#### Evidence
+
+- **T17 `m6-four-routes`**: publishers A–D (+E) with tones L = F, R = F + 502 Hz (300/700/1100/1900/2900 Hz).
+  - Receivers A–C: one attachment, no gap or starvation, own tones within ±0.1 dB over 10 windows, worst other-route tone −93.6 to −94.0 dBc, no dropouts.
+  - Duplicate sender on A (5000 Hz): never became ready (exit 3); A's receiver never heard 5000 Hz.
+  - Hop receiver E → B → E: BUSY on B (12 busy polls), 0 windows of B's tone, back LIVE on E. B's own receiver kept its single attachment.
+  - D's publisher killed, then restarted: QUIET > STALE > WAIT > PRIME > LIVE, 2 attachments, never another route's tone.
+- **Retired views (`m6-route-storm`)**: 97 route changes A/B every 40–90 ms. Counter continuous within every span, grid unbroken, LIVE afterwards. Same under ASan with empty stderr.
+- **T18**:
+  - Receiver threads suspended for 5 s: one timing re-anchor, and the next span starts 5.06 s ahead of the last value played. No queued audio older than the live window is played.
+  - Publisher and receiver frozen together (sleep/resume approximation): forward-only resume.
+  - Sender restarts at 48 → 44.1 → 96 kHz: 3 attachments, LIVE after each, 0 faults, 0 converter faults.
+- **Injected mapping errors (`m6-inject`)**:
+  - Unknown run mode and run id 0: fault counted, VERSION shown, retry after 1 s, LIVE.
+  - Major version 99 while a reattach is due: reattachment refused for 3.03 s until restored.
+  - W pushed 5000 ahead: detected as a fault when the reader samples it; usually rewritten by the writer first.
+  - R pulled 300 back: the writer faults ("impossible cursor distance", docs/03), closes gracefully, and the next generation is accepted.
+  - No repeated, reordered or misshaped sample in any case.
+- **Idle CPU (`m6-idle-cpu`)**: process cycle counts for a receiver whose publisher died, and for one that never had one. 4.11 → 4.00 and 4.24 → 4.05 Mcycles/s between 5–15 s and 50–60 s of waiting, under 0.2% of a core. Clean stop after 62 s.
+- **Status in host-native controls**:
+  - VST3: Status reached the harness host and ended at "Sending". The losing duplicate showed "Route in use" while the winner showed "Sending". The worker test confirms one CONFLICT line with the instance token.
+  - OBS: the property sheet shows "Route A - WAIT - last error none" plus depth/ppm/lateness/gaps/drops/stale/starvations/overruns/reconnects/busy/timing resets/fades. Transition lines arrive in the OBS log as `[<source name>] route A: WAIT -> PRIME (gaps 0, starvations 0, reconnects 1)`.
+- **Fades** (unit): a gap during playback emits ≤ 48 faded frames, then silence, then a 48-frame fade-in. Route change/suppression/stop cut immediately and keep the next attack. A starvation fades its partial block. The raw path is bit-exact.
+- **T05–T12 re-run**: full ipc suite (T05 incl. 10 min real time, T06, T07, M3a), send suite and validator, OBS M3a trials on both hosts (T08/T12), M4 drill (T11). The monitor path was bit-exact in both takes; `process` max was 705/606 µs with OBS running (≤ 225 µs in M5), and none over 1 ms. The A/B above shows the Status output is not the cause.
+
+#### Findings and fixes
+
+- **Defect introduced and fixed: logging on the receiver worker.** The first M6 build formatted transition lines and wrote them through the sink from the worker (`fflush(stdout)` in the tool, `obs_log` in OBS). The 300 ms host-stall case then had an extra timing discontinuity, a 300 ms late submission, a gap and once a counter mismatch: 6 of 6 runs. M5-era binaries passed 3/3, and disabling the sink line passed 4/4. A submission trace (`--trace-submits`) localized it before the first submission. Fix: the worker only fills a slot in a 16-entry lock-free queue (throttle unchanged, overflow counted). The tool's main loop and OBS `video_tick` format and write. Regression: `m3a-host-stall` 5/5 and `test_receiver_log`. Rule added to docs/05.
+- **Test fixture race.** A single store of a corrupted R can be overwritten by the live reader's next release before the writer looks, so the writer sometimes never faulted and the scenario waited for nothing. That outcome is also valid. The fixture now holds the bad cursor for 300 ms, which makes the writer-fault path deterministic.
+- **Corrected expectation.** A run word with mode 9 is a protocol fault (VERSION, detach), not MODE. MODE is for the five valid suppression modes, as already tested in M3a/M3b.
+- **Measurement.** `TotalProcessorTime` has 15.6 ms resolution and reported 0 vs 3.9 ms/s for identical idle loops, so it was replaced by `QueryProcessCycleTime`.
+- **ASan tool path.** The ASan preset puts tools in `out/core-asan/tools/ipc/RelWithDebInfo`. `Debug` there is an older M5-era build.
+
+#### Not run / open
+
+- **Cubase:** the Status parameter display, the duplicate-track indication in the real host, and audio-engine reset/sample-rate change from Cubase are pending (Cubase legs DEFERRED by the user).
+- **Real system sleep/resume and device hot-remove** (T18 "lab only"): approximated by process suspension; not run on hardware. OBS frozen as a whole process: not run (the receiver engine was frozen in `sb-receive`).
+- **Busy-owner identity on the receiver side.** OBS shows "B is in use. Add the existing source or select another route." It cannot name the holding source, since the lease does not carry one. The sender side carries the instance token.
+- T06 cross-logon, OBS T12 GUI parts, T13 under ASan, CI.
+
+**Next.** M7 soak, A/V calibration, installation, notices and rollback.
+
+### Add an entry per implementation session
+
+- Date, commit, milestone and intended outcome
+- Files changed and decisions amended
+- Commands run and exit status, artifacts and links to trials
+- Checks passed, failed and unavailable, with the exact blocker
+- First issue to address and next reproducible command

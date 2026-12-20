@@ -1,0 +1,117 @@
+{
+  "name": "SBIPC 1.0",
+  "map_bytes": 1069056,
+  "state_A_enabled_hex": "53425354010010000100000000000000",
+  "left": [
+    0.25,
+    0,
+    -1,
+    0.5,
+    -0.125
+  ],
+  "right": [
+    -0.5,
+    0.125,
+    1,
+    -0.25,
+    0
+  ],
+  "tests": [
+    {
+      "id": 0,
+      "offset": null,
+      "width": 0,
+      "value": 0,
+      "expect": "ok",
+      "sha256": "927529b53d05b8d0f0d324d33d227bc3e9c2dfd9f46727153284d9e5431f5f1e"
+    },
+    {
+      "id": 1,
+      "offset": -1,
+      "width": 0,
+      "value": 0,
+      "expect": "extent",
+      "sha256": "1b330316d994e5cb1643667b340dd7234d1ed2d7081663ff04e9cc840ba0ac71"
+    },
+    {
+      "id": 2,
+      "offset": 8,
+      "width": 2,
+      "value": 2,
+      "expect": "format",
+      "sha256": "bc118e22ba2ad680afe4270df50d8b73b14e1eea1672f6f7b595c4a8caa18e54"
+    },
+    {
+      "id": 3,
+      "offset": 32,
+      "width": 4,
+      "value": 9,
+      "expect": "metadata",
+      "sha256": "854380cbce92297aaf355d5d15c638334fae1788aaf2c6fa20b74efb41548d73"
+    },
+    {
+      "id": 4,
+      "offset": 64,
+      "width": 8,
+      "value": 2,
+      "expect": "state",
+      "sha256": "6ac2769174aec023d51fd02ec4ffaf72f46282c064aaa03cfefcacab0fa184cc"
+    },
+    {
+      "id": 5,
+      "offset": 128,
+      "width": 8,
+      "value": 512,
+      "expect": "distance",
+      "sha256": "558813c2a917042908215a7581bdf512257f727a0b9eeb44f0d086f79bb96349"
+    },
+    {
+      "id": 6,
+      "offset": 192,
+      "width": 8,
+      "value": 258,
+      "expect": "distance",
+      "sha256": "58796636215b14c58a7fbe2ef924c0b11114ee84ed196d2b380ae9121b50dee1"
+    },
+    {
+      "id": 7,
+      "offset": 1064896,
+      "width": 8,
+      "value": 256,
+      "expect": "record",
+      "sha256": "4b823e19145ebdb8c5494528af64a7ac1adc22d7ad48ee4a5e5a51c7c42dcf0a"
+    },
+    {
+      "id": 8,
+      "offset": 4104,
+      "width": 8,
+      "value": 6,
+      "expect": "record",
+      "sha256": "4e7ac9cbb9fc773d63f1d568c13c5c2628ab4c89500ca6a66a84786602d6d7fe"
+    },
+    {
+      "id": 9,
+      "offset": 4128,
+      "width": 4,
+      "value": 0,
+      "expect": "length",
+      "sha256": "0edaa58c1de68be187489c86e7df1743c08e732c36133cec1b9afae2e3dd2cc3"
+    },
+    {
+      "id": 10,
+      "offset": 1064928,
+      "width": 4,
+      "value": 513,
+      "expect": "length",
+      "sha256": "a8aa57d716fd9704019e46b21a4f130c005ebd9eb14498eebb40850fcc323a1c"
+    },
+    {
+      "id": 11,
+      "offset": 4112,
+      "width": 8,
+      "value": 4,
+      "expect": "gap",
+      "sha256": "a44315bfd06aed8260e53ecbc8d83e08dec98a1f571e16b5b3f3a329f0e0105a"
+    }
+  ]
+}

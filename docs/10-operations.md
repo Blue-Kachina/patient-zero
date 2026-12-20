@@ -1,0 +1,51 @@
+# 10 · Operator guide for the planned plug-ins
+
+[Build and staging](07-build.md) / [Recording drill](09-verification.md) / [Trial sheet](../records/trial-template.md)
+
+Use after the binaries are built. The menu names for StreamBridge are proposed product labels. Cubase settings below follow its version 16 Windows documentation. Check the exact host build in About.
+
+## First connection
+
+1. Start with the portable OBS profile and a copy of the Cubase project. Keep the MOTU selected in **Edit → Settings → Audio**. Retain the working ASIO buffer. For the first trial use a 48 kHz project and stereo 48 kHz OBS. Use an existing test project or a new one to avoid modifying the sample rate of an actual song.
+2. In the Cubase MixConsole, add **StreamBridge Send** in a post-fader insert slot on **Stereo Out** after the processing you want to capture. Choose **A** in the plug-in's generic editor and ensure bypass is off. The default selection is Off. An insert hears what reaches that position. Monitor-only Control Room processing and direct hardware monitoring may be outside that path.
+3. In OBS, in the active scene choose **Sources → + → StreamBridge Audio → Create New**. Name it `Cubase Master` and select **A**. Keep the source at 0 dB, assign the desired recording/stream track and set monitoring to **Monitor Off**. Listen through the MOTU. Mute any other capture path carrying the same mix.
+4. Wait for a connection and play a known test signal. Check stereo meters. Move the Cubase master fader down and confirm the OBS signal follows. Return it to unity. Make and review the short recording in [09](09-verification.md).
+5. Reuse the source via **Add Existing** in another scene. Save the Cubase project and OBS collection. Restart either application and verify automatic recovery. Check the selected route before every performance.
+
+## Picking the signal
+
+| Goal | Cubase insert location | OBS use |
+|---|---|---|
+| Full music mix | Last post-fader master insert, A | Send A to program. |
+| Just the processed guitar | Stereo guitar group after GENOME and downstream effects, B | Capture B on a separate recording track. |
+| Independent stream mix | Dedicated stereo group receiving the desired sends, C | Capture C. Ensure DAW routing doesn't sum C into the main mix twice. |
+| Dry stereo test | Test track with no extra effects or dynamics, D | Metering or separate diagnostic recording. |
+
+Route mono instruments through an appropriate stereo group for v1. A master plus its individual stems in the same OBS mix can double the signal and cause phase artifacts. Separate recording tracks keep the option to remix later. If timing between stems is critical, record the multitrack session in Cubase.
+
+## Sync check
+
+Make a test recording with a visible and audible event. Define Δ = audio onset − picture onset. A negative Δ means audio is early. Delay that audio source in OBS Advanced Audio Properties by about |Δ| ms and retest. A positive Δ means picture is early. Delay the video path with an appropriate OBS video delay filter if needed. Record the before/after values and any remaining drift. The measured result includes camera and DAW processing. Do not simply enter the receiver's 40 ms target as a sync offset.
+
+## Symptom → diagnostic → correction
+
+| Symptom | First check | Next action |
+|---|---|---|
+| Effect absent in Cubase | Inspect whole bundle, plug-in blocklist and validator result. | Confirm Windows x64, correct user location, no stale duplicate, restart and rescan. |
+| No source entry in OBS | Inspect current startup log for module name and loaded path. | Check DLL name, dependency search, architecture and libobs build API. Avoid Safe Mode when testing third-party modules. |
+| Waiting for sender | Compare A–H, plug-in activation, device rate, user session and `sb-inspect` output. | Select a supported rate, matching bus and same non-elevated logon. Confirm the project is active. |
+| Busy or wrong performance | Look for duplicated tracks/projects or an independently created OBS input. | Pick another route or reuse the existing OBS source. Re-arm a conflicted sender via Off. |
+| Live playing works but playback is silent | Read callback-mode counters. | In Cubase 16 use **Edit → Settings → Plug-ins → Effects → Plug-in Information** and test deactivating ASIO-Guard for this effect. Confirm with a repeat recording before retaining the change. |
+| First note missing after quiet passage | Compare delivered zero frames with absent callbacks. | In a test profile check **Edit → Settings → Plug-ins → Advanced** and compare the suspend-on-silence option on and off. Record a T16 result. |
+| OBS meter moves but recording is silent | Inspect recording track selection and source assignment. | Check the selected audio stream in the player or extract it with FFmpeg. |
+| Doubling or comb filtering | Mute the bridge momentarily and listen to the recording. | Remove duplicate desktop capture, extra hardware path or master-plus-stem mix. |
+| Clicks at regular intervals | Review q, correction rails, scheduler lateness and loss counts. | Distinguish drift from a CPU stall. Compare the synthetic publisher and real DAW. Run T13/T14. |
+| Stable offset versus increasing drift | Compare three marker groups. | Calibrate a constant offset once. Investigate the clock controller if the offset grows. |
+| Reconnecting after crash | Inspect heartbeat age and mapping/lease handles. | Allow the old view to retire. Close stale test tools or a paused debugger if it still owns resources. |
+| Failure confined to beta | Repeat in portable stable with the same pair. | Retain both logs and use the passing build for production. |
+
+## Retirement and rollback
+
+Stop streaming and recording. Save the test settings and logs. Select Off, remove the insert from the test project and remove the source from the test collection if desired. Close both hosts. Remove only this product's plug-in bundle, matching module DLL, data and private dependencies, or restore the previous matched pair. Do not delete shared runtimes or existing Cubase/OBS configuration. The mapping is pagefile-backed and disappears after the last view and handle close. There is no driver, service or network rule to uninstall.
+
+A useful issue report contains versions, selected bus and sample rates, buffer size, insert position, callback-mode counts, OBS status, relative times, a sanitized log excerpt, reproduction steps and the first failed verification gate. Use synthetic audio for shared examples.

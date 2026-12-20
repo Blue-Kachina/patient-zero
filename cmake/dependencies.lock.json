@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "resolved": "2026-12-19",
+  "note": "Checked by tools/scripts/Test-Dependencies.ps1. Clean builds must resolve exactly these inputs. Never edit a hash to make a check pass.",
+  "toolchain_observed": {
+    "os": "Windows 11 Home 10.0.26300 x64",
+    "cmake": "4.0.3 (docs/07 names 3.30.5 or compatible 3.x; deviation recorded in records/progress.md)",
+    "generator": "Visual Studio 17 2022 (Build Tools 17.14.37012.4)",
+    "msvc_toolset_selected": "14.38.33130 (cl 19.38.33145.0); 14.44.35207 also installed",
+    "windows_sdk": "10.0.28000.0 selected by default for core and VST3; 10.0.26100.0 for the OBS template (preset names 10.0.22621, not installed)",
+    "python": "3.13.15",
+    "git": "2.49.0.windows.1"
+  },
+  "dependencies": {
+    "vst3sdk": {
+      "url": "https://github.com/steinbergmedia/vst3sdk.git",
+      "ref": "v3.8.1_build_84",
+      "commit": "3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96",
+      "cmake_project_version": "3.8.1",
+      "license_file": "LICENSE.txt",
+      "license": "MIT",
+      "license_sha256": "b99e03d84202686308ba0c6556fcdff70885897cab8a87c02e75e4964a29aa76",
+      "submodules": {
+        "base": "fcf9da0bd27a16f7f03773a3a39822f28f5c8477",
+        "cmake": "054c9143cbb8d47fc4694e473f2ee3b4d951a8f5",
+        "doc": "8bfca19d3b76a61d093951ba9297047f544caea1",
+        "pluginterfaces": "4f547e8e102b47de4a8b8aaf343c73b700786372",
+        "public.sdk": "586dc5e6c8012c3e4b01c79389375cbe96bdb1da",
+        "tutorials": "33b73dfbb87f3fde3bce8c0a10cae934dc66ad34",
+        "vstgui4": "5db272256172557818b6158cf0bb2c4410bddb25"
+      }
+    },
+    "libsamplerate": {
+      "url": "https://github.com/libsndfile/libsamplerate.git",
+      "ref": "0.2.2",
+      "tag_object": "b9c20b93660c3683fda12e3c2a01f0021bf96c56",
+      "commit": "c96f5e3de9c4488f4e6c97f59f5245f22fda22f7",
+      "cmake_project_version": "0.2.2",
+      "license_file": "COPYING",
+      "license": "BSD-2-Clause",
+      "license_sha256": "df138da02552c38a2d3c9a54c81431d36dfd8d4a27cd88678c72d129e8448239",
+      "linkage": "static (sb-libsamplerate target built from src/samplerate.c, src_sinc.c, src_linear.c, src_zoh.c; SINC_MEDIUM only) into the OBS adapter and the sb-receive test tool (M5); never into the VST3 plug-in"
+    },
+    "obs-plugintemplate": {
+      "url": "https://github.com/obsproject/obs-plugintemplate.git",
+      "ref": "HEAD at resolution (repository has no tags)",
+      "commit": "3e7d7ac3b5342cd7d9b88890b9c70b472d1520fc",
+      "license_file": "LICENSE",
+      "license": "GPL-2.0 (template text)",
+      "license_sha256": "892d0a23e7c96c84fc1445ed792cba6687413861b6d16d6a9a2e0480ebb52092",
+      "buildspec_sha256": "36e679cd139c3a6ca0746ed2d07badebfaafcdb28387618af379e318f83f763e",
+      "presets_sha256": "5dca415274de7874c2eb972a5c3b6f8f94ec165ba054888520c039f967af370e",
+      "buildspec_dependencies_windows_x64": {
+        "obs-studio": { "version": "31.1.1", "archive": "31.1.1.zip", "sha256": "2c8427c10b55ac6d68008df2e9a3e82f4647aaad18f105e30d4713c2de678ccf" },
+        "prebuilt": { "version": "2025-07-11", "archive": "windows-deps-2025-07-11-x64.zip", "sha256": "c8c642c1070dc31ce9a0f1e4cef5bb992f4bff4882255788b5da12129e85caa7" },
+        "qt6": { "version": "2025-07-11", "archive": "windows-deps-qt6-2025-07-11-x64.zip", "sha256": "0e76bf0555dd5382838850b748d3dcfab44a1e1058441309ab54e1a65b156d0a" }
+      },
+      "libobs_api_from_headers": "31.1.1",
+      "required_functions_present": ["obs_source_output_audio", "os_gettime_ns"],
+      "local_preset_override": "windows-x64-local inherits windows-x64 with architecture x64,version=10.0.26100.0 (CMakeUserPresets.json in the private build copy only)"
+    }
+  },
+  "obs_host_archives": {
+    "OBS-Studio-33.0.3-Windows-x64.zip": { "sha256": "18a68c325adbda6f6082d5281021a8d1e35a6432842800618e8690b71925c107", "status": "downloaded 2026-12-19, SHA-256 verified, About/ProductVersion 33.0.3, portable copy at out/hosts/obs-33.0.3; M0 registration probe PASS" },
+    "OBS-Studio-33.1.0-beta1-Windows-x64.zip": { "sha256": "f06470ee69742eac4f88a5f47f11c2a285d8bc143da7169bd213cc311f5984ea", "status": "downloaded 2026-12-19, SHA-256 verified, ProductVersion 33.1.0 (log: 33.1.0-beta1), portable copy at out/hosts/obs-33.1.0-beta1; M0 registration probe PASS" }
+  },
+  "installed_hosts_observed_read_only": {
+    "cubase": "Cubase 16 16.0.5.174 (C:/Program Files/Steinberg/Cubase 16) - not used by automated tests",
+    "obs": "OBS Studio 33.1.0 production install - not used; test matrix requires isolated portable ZIPs"
+  }
+}

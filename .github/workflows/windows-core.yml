@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: MIT
+# Portable core on Windows x64: reference oracles, unit tests, ASan tests.
+# No host SDKs, no Cubase/OBS, no sound card. Host/integration gates stay opt-in and local.
+name: windows-core
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Reference oracles (independent of the C++ code)
+        shell: pwsh
+        run: |
+          python verification/protocol_vectors.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python verification/clock_model.py --full | Out-File -Encoding utf8 clock-model.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Configure, build, test (RelWithDebInfo)
+        shell: pwsh
+        run: |
+          cmake --preset core-win-x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build --preset core-win-x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --preset core-win-x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Configure, build, test (AddressSanitizer)
+        shell: pwsh
+        run: |
+          cmake --preset core-win-x64-asan
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build --preset core-win-x64-asan
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --preset core-win-x64-asan
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Fixtures unchanged
+        shell: pwsh
+        run: |
+          git diff --exit-code -- verification/vectors
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

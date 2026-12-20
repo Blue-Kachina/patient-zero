@@ -1,0 +1,6 @@
+# Keep the bytes exactly as written: the verification fixtures and protocol vectors are
+# hashed and compared, so no end-of-line conversion on checkout (core.autocrlf is ignored).
+* text=auto eol=lf
+*.bin binary
+*.wav binary
+*.zip binary

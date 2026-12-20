@@ -1,0 +1,99 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "core-win-x64",
+      "displayName": "Core (Windows x64, VS 2022)",
+      "description": "Portable core and unit tests. No host SDK.",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/out/core",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "core-win-x64-asan",
+      "inherits": "core-win-x64",
+      "displayName": "Core with AddressSanitizer",
+      "binaryDir": "${sourceDir}/out/core-asan",
+      "cacheVariables": {
+        "SB_ENABLE_ASAN": "ON"
+      }
+    },
+    {
+      "name": "ipc-win-x64",
+      "inherits": "core-win-x64",
+      "displayName": "Core + two-process IPC integration (opt-in)",
+      "description": "Adds T05-T07 two-process scenarios. Creates only Local\\StreamBridgeTest.* objects; no host, no network.",
+      "binaryDir": "${sourceDir}/out/ipc",
+      "cacheVariables": {
+        "SB_ENABLE_INTEGRATION_TESTS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "core-win-x64",
+      "configurePreset": "core-win-x64",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "core-win-x64-asan",
+      "configurePreset": "core-win-x64-asan",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "ipc-win-x64",
+      "configurePreset": "ipc-win-x64",
+      "configuration": "RelWithDebInfo"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "core-win-x64",
+      "configurePreset": "core-win-x64",
+      "configuration": "RelWithDebInfo",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "core-win-x64-asan",
+      "configurePreset": "core-win-x64-asan",
+      "configuration": "RelWithDebInfo",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "ipc-win-x64",
+      "configurePreset": "ipc-win-x64",
+      "configuration": "RelWithDebInfo",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      },
+      "filter": {
+        "include": {
+          "label": "integration"
+        }
+      }
+    }
+  ]
+}

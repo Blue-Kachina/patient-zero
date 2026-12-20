@@ -1,0 +1,14 @@
+# Build trees, logs, local trials and stages (docs/07: out/ is ignored)
+/out/
+# Dependency checkouts are reproduced from cmake/dependencies.lock.json
+/third_party/*/
+# Template build artifacts if the template is ever built in place
+build_x64/
+.deps/
+CMakeUserPresets.json
+# Recordings never go into Git
+*.wav
+*.mkv
+*.mp4
+!/verification/**
+__pycache__/
