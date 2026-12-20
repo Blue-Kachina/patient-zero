@@ -18,7 +18,7 @@ Windows asks for administrator permission (UAC) when a folder needs it, usually 
 - **Uninstall**: double-click **`Uninstall.cmd`**. It removes only the Patient Zero bundle and module. Backups stay in `%LOCALAPPDATA%\PatientZero\backup\` until you delete that folder.
 - **Portable OBS** (a folder containing `portable_mode.txt`): from PowerShell in the release folder run `.\Install.cmd -PortableObs "D:\path\to\obs"`. Add `-SkipVst3` or `-SkipObs` to install one half only, and `-DryRun` to see what would change.
 
-Then continue with step 4 of the manual steps below (OBS audio format), and steps 5 and 6.
+Then continue with step 4 of the manual steps below (OBS audio format), and steps 5 and 6. For recording with the Cubase transport, see [Optional: OBS recording follows the Cubase transport](#optional-obs-recording-follows-the-cubase-transport).
 
 ## Install by hand
 
@@ -42,6 +42,28 @@ Get-FileHash .\vst3\patient-zero.vst3\Contents\x86_64-win\patient-zero.vst3, .\o
    Optional OBS modules sit next to it in `obs\`: `patient-zero-follow` (OBS recording follows the Cubase transport) and `patient-zero-panel` (a Patient Zero dock under **View → Docks**). Copy each folder the same way, or run `Install-WithFollow.cmd` / `Install-Full.cmd` (both modules) instead of copying by hand.
 5. Start Cubase and let it scan. Start OBS and check its log (**Help → Log Files → View Current Log**) for `[patient-zero-obs] loaded` and the path it loaded from.
 6. Follow the operator guide (`docs/10-operations.md` in the source archive): Patient Zero on a post-fader insert, output vector **A**, then **Sources → + → Patient Zero** in OBS with output vector **A**.
+
+## Optional: OBS recording follows the Cubase transport
+
+Needs the `patient-zero-follow` module (`Install-WithFollow.cmd`, or `Install-Full.cmd` for the dock as well). Restart OBS after installing.
+
+**Start and stop with Cubase.** Open the Patient Zero source's **Properties**, or the **Patient Zero** dock (**View → Docks → Patient Zero**). Tick **Start and stop OBS recording with the Cubase transport**.
+- Cubase Play or Record starts an OBS recording, using OBS's own recording settings. Stop ends it 1.5 s later.
+- Only one Patient Zero source in the current scene may have this ticked. With two, nothing happens and the dock says so.
+- A recording you start or stop yourself is never stopped or restarted against you.
+- **A real-time export in Cubase counts as playback** and starts a recording. Offline export does not. Untick the box before a real-time export you don't want recorded.
+- OBS needs about 0.5–1.5 s to get its encoder going, so the first moment after Play is not in the file. Turn on Cubase **Transport → Pre-roll** (about 1.5 s or more), or start playback a bar early.
+
+**One file each time Cubase plays (for example, one file per range of a multi-range real-time export).** Also tick **New file each time Cubase plays**. OBS then starts a new file whenever Cubase plays again during a take, without stopping the recording. OBS must be set up for this; otherwise the take stays in one file:
+
+1. **Settings → Output**, set **Output Mode** to **Advanced**.
+2. **Recording** tab:
+   - **Type**: **Standard**. Custom Output (FFmpeg) cannot split.
+   - Tick **Automatic File Splitting** and choose **Only split manually**.
+3. **Keyframe Interval: 1 s.** OBS can only start a new file at a video keyframe. With the default (0 = auto) a new file can begin several seconds after Cubase plays. Set it under the encoder settings on the Recording tab. If the Recording tab's **Video Encoder** is **(Use stream encoder)**, set it on the **Streaming** tab instead.
+4. In Cubase, turn on **Pre-roll** (about 1.5 s or more). A new file starts up to about 1 s after Cubase plays again, so the pre-roll keeps the music from being cut.
+
+The dock shows an amber line, **OBS WON'T SPLIT**, while steps 1–2 are not done. If you miss it, the OBS log (**Help → Log Files → View Current Log**) says `OBS did not split the file` once. Files are named by OBS's own file-name format, not by Cubase markers. No new file is started within 2 s of the previous one.
 
 ## Upgrade from a pre-0.1.0 test build (StreamBridge)
 

@@ -308,3 +308,74 @@ SB_TEST(follow_with_a_companion_from_before_m9) {
     v = make_view(in);
     SB_CHECK_STR(v.rec, "READY \u00B7 STARTS ON PLAY");
 }
+
+// ---- R8 split toggle ------------------------------------------------------------------------
+
+namespace {
+PanelInput following_source() {
+    PanelInput in;
+    in.status = Status::live;
+    in.route = 1;
+    in.companion_present = true;
+    in.companion_state = true;
+    in.transport = 1;
+    in.follow_on = true;
+    in.split_supported = true;
+    return in;
+}
+}  // namespace
+
+SB_TEST(split_toggle_hidden_for_a_source_without_it) {
+    PanelInput in = following_source();
+    in.split_supported = false;  // source module from before R8
+    in.split_on = true;
+    const PanelView v = make_view(in);
+    SB_CHECK(!v.split_visible);
+    SB_CHECK(!v.split_enabled);
+    SB_CHECK(!v.split_on);
+    SB_CHECK(v.split_note.empty());
+}
+
+SB_TEST(split_toggle_hidden_without_companion_or_source) {
+    PanelInput in = following_source();
+    in.companion_present = false;
+    SB_CHECK(!make_view(in).split_visible);
+    PanelInput none;
+    none.split_supported = true;
+    SB_CHECK(!make_view(none).split_visible);
+}
+
+SB_TEST(split_toggle_enabled_only_while_following) {
+    PanelInput in = following_source();
+    PanelView v = make_view(in);
+    SB_CHECK(v.split_visible && v.split_enabled && !v.split_on);
+    in.follow_on = false;
+    in.split_on = true;
+    v = make_view(in);
+    SB_CHECK(v.split_visible && !v.split_enabled && v.split_on);  // shows the saved value, greyed
+    SB_CHECK(v.split_note.empty());                               // no warning while not following
+}
+
+SB_TEST(split_warns_when_obs_is_not_set_up) {
+    PanelInput in = following_source();
+    in.split_on = true;
+    in.obs_split_ready = false;
+    PanelView v = make_view(in);
+    SB_CHECK(v.split_note.find("SPLIT ONLY MANUALLY") != std::string::npos);
+    SB_CHECK(v.split_note_tone == Tone::amber);
+    in.obs_split_ready = true;
+    v = make_view(in);
+    SB_CHECK(v.split_note.empty());
+    in.split_on = false;
+    in.obs_split_ready = false;
+    SB_CHECK(make_view(in).split_note.empty());  // no warning for an option that is off
+}
+
+SB_TEST(split_does_not_change_the_follow_readouts) {
+    PanelInput in = following_source();
+    const PanelView a = make_view(in);
+    in.split_on = true;
+    in.obs_split_ready = true;
+    const PanelView b = make_view(in);
+    SB_CHECK(a.rec == b.rec && a.cubase == b.cubase && a.switch_on == b.switch_on);
+}

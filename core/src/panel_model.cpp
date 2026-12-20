@@ -117,6 +117,13 @@ void follow(const PanelInput& in, PanelView& v) {
     }
     v.switch_enabled = true;
     v.switch_on = in.follow_on;
+    v.split_visible = in.split_supported;
+    v.split_on = in.split_supported && in.split_on;
+    v.split_enabled = in.split_supported && in.follow_on;
+    if (v.split_enabled && v.split_on && !in.obs_split_ready) {
+        v.split_note = "OBS WON\u2019T SPLIT \u00B7 SETTINGS \u203A OUTPUT \u203A RECORDING: ADVANCED, SPLIT ONLY MANUALLY";
+        v.split_note_tone = Tone::amber;
+    }
     switch (in.transport) {
         case 2: v.cubase = "PLAYING"; v.cubase_tone = Tone::ink; break;
         case 1: v.cubase = "STOPPED"; v.cubase_tone = Tone::ink; break;

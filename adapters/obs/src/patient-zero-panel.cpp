@@ -20,6 +20,7 @@ frontend API goes away (OBSBasic::closeEvent in OBS 31.1.1).
 #include <media-io/audio-io.h>
 #include <obs-frontend-api.h>
 #include <obs-module.h>
+#include <util/config-file.h>
 
 #include <QBoxLayout>
 #include <QCheckBox>
@@ -39,6 +40,7 @@ frontend API goes away (OBSBasic::closeEvent in OBS 31.1.1).
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <exception>
 #include <string>
 #include <vector>
@@ -266,6 +268,17 @@ public:
         switch_ = new Switch(QStringLiteral("Start and stop OBS recording with the Cubase transport"), this);
         connect(switch_, &QCheckBox::clicked, this, [this](bool on) { write_follow(on); });
         root->addWidget(switch_);
+        // R8: under the follow switch, indented to its label.
+        split_box_ = new QBoxLayout(QBoxLayout::TopToBottom);
+        split_box_->setContentsMargins(48, 0, 0, 0);
+        split_box_->setSpacing(4);
+        split_ = new Switch(QStringLiteral("New file each time Cubase plays"), this);
+        connect(split_, &QCheckBox::clicked, this, [this](bool on) { write_split(on); });
+        split_note_ = new QLabel(this);
+        split_note_->setWordWrap(true);
+        split_box_->addWidget(split_);
+        split_box_->addWidget(split_note_);
+        root->addLayout(split_box_);
         readouts_ = new QBoxLayout(QBoxLayout::TopToBottom);
         readouts_->setContentsMargins(48, 0, 0, 0);
         readouts_->setSpacing(6);
@@ -428,6 +441,9 @@ private:
             const long long st = calldata_int(&cd, "state");
             in.transport = st >= 0 && st <= 2 ? static_cast<std::uint8_t>(st) : 0;
             in.follow_on = calldata_bool(&cd, "follow");
+            bool split = false;
+            in.split_supported = calldata_get_bool(&cd, "split", &split);  // absent before R8
+            in.split_on = split;
         }
         calldata_free(&cd);
 
@@ -448,7 +464,21 @@ private:
         }
         calldata_free(&cd);
         in.recording = obs_frontend_recording_active();
+        in.obs_split_ready = obs_split_ready();
         return in;
+    }
+
+    // R8: obs_frontend_recording_split_file works only with Advanced output, standard (not custom
+    // FFmpeg) recording and automatic file splitting set to "Only split manually".
+    static bool obs_split_ready() {
+        config_t* cfg = obs_frontend_get_profile_config();
+        if (!cfg) return false;
+        auto is = [cfg](const char* section, const char* key, const char* want) {
+            const char* v = config_get_string(cfg, section, key);
+            return v && std::strcmp(v, want) == 0;
+        };
+        return is("Output", "Mode", "Advanced") && is("AdvOut", "RecType", "Standard") &&
+               config_get_bool(cfg, "AdvOut", "RecSplitFile") && is("AdvOut", "RecSplitFileType", "Manual");
     }
 
     void refresh() {
@@ -498,6 +528,14 @@ private:
         refresh();
     }
 
+    void write_split(bool on) {
+        obs_data_t* d = obs_data_create();
+        obs_data_set_bool(d, SB_OBS_SETTING_FOLLOW_SPLIT, on);
+        with_source(obs_source_update, d);
+        obs_data_release(d);
+        refresh();
+    }
+
     const Colors& colors() const { return dark_ ? kDark : kLight; }
 
     void trial_step() {
@@ -515,15 +553,17 @@ private:
 
     void trial_log(const PanelView& v) {
         if (have_view_ && v.status_label == view_.status_label && v.rec == view_.rec && v.cubase == view_.cubase &&
-            v.big == view_.big && v.switch_on == view_.switch_on && v.switch_enabled == view_.switch_enabled)
+            v.big == view_.big && v.switch_on == view_.switch_on && v.switch_enabled == view_.switch_enabled &&
+            v.split_on == view_.split_on && v.split_enabled == view_.split_enabled && v.split_note == view_.split_note)
             return;
         // Countdown text changes every tick; log only its first appearance.
         if (have_view_ && v.rec.rfind("REC \u00B7 STOPS IN", 0) == 0 && view_.rec.rfind("REC \u00B7 STOPS IN", 0) == 0 &&
             v.status_label == view_.status_label && v.cubase == view_.cubase)
             return;
-        blog(LOG_INFO, "%s trial view: big=%s status=%s switch=%s%s cubase=%s rec=%s", kTag, v.big.c_str(),
+        blog(LOG_INFO, "%s trial view: big=%s status=%s switch=%s%s cubase=%s rec=%s split=%s%s%s", kTag, v.big.c_str(),
              v.status_label.c_str(), v.switch_enabled ? "" : "disabled-", v.switch_on ? "on" : "off", v.cubase.c_str(),
-             v.rec.c_str());
+             v.rec.c_str(), !v.split_visible ? "hidden" : v.split_enabled ? "" : "disabled-",
+             v.split_visible ? (v.split_on ? "on" : "off") : "", v.split_note.empty() ? "" : " (obs not set up)");
         // SB_PANEL_TRIAL=<existing folder>: also save what the panel looked like (after this paint).
         const QString dir = qEnvironmentVariable("SB_PANEL_TRIAL");
         if (QDir(dir).exists()) {
@@ -552,6 +592,8 @@ private:
         f.setPixelSize(13);
         switch_->setFont(f);
         switch_->set_colors(c);
+        split_->setFont(f);
+        split_->set_colors(c);
         have_view_ = false;  // repaint every state colour
         refresh();
     }
@@ -591,6 +633,12 @@ private:
         switch_->setVisible(strip);
         switch_->setEnabled(v.switch_enabled);
         if (switch_->isChecked() != v.switch_on) switch_->setChecked(v.switch_on);
+        split_->setVisible(strip && v.split_visible);
+        split_->setEnabled(v.split_enabled);
+        if (split_->isChecked() != v.split_on) split_->setChecked(v.split_on);
+        split_note_->setVisible(!v.split_note.empty());
+        set_css(split_note_, css(tone_color(c, v.split_note_tone), 11, true, 400, 0.08));
+        split_note_->setText(q(v.split_note));
         hint_->setVisible(!v.hint.empty());
         hint_->setText(q(v.hint));
         const bool readouts = !v.cubase.empty();
@@ -614,13 +662,15 @@ private:
     }
 
     QTimer timer_;
-    QBoxLayout *body_ = nullptr, *readouts_ = nullptr, *status_box_ = nullptr;
+    QBoxLayout *body_ = nullptr, *readouts_ = nullptr, *status_box_ = nullptr, *split_box_ = nullptr;
     QLabel *mark_ = nullptr, *name_ = nullptr, *kind_ = nullptr, *listening_ = nullptr, *tag_ = nullptr;
     QLabel *big_ = nullptr, *message_ = nullptr, *hint_ = nullptr, *cubase_key_ = nullptr, *cubase_ = nullptr;
     QLabel *obs_key_ = nullptr, *rec_ = nullptr, *status_ = nullptr, *stats_ = nullptr;
     QWidget *rule_ = nullptr, *follow_rule_ = nullptr, *status_rule_ = nullptr;
     QComboBox* sources_ = nullptr;
     Switch* switch_ = nullptr;
+    Switch* split_ = nullptr;      // R8
+    QLabel* split_note_ = nullptr;
     Dot *rec_dot_ = nullptr, *status_dot_ = nullptr;
     std::array<QPushButton*, 9> buttons_{};
     std::string uuid_;  // selected source; looked up again on every tick

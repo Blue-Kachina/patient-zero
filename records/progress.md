@@ -1058,6 +1058,32 @@ The owner tested the installed `408a9b1` release live and reported it works ("It
 
 **Next.** Owner: set OBS to Advanced output, manual file splitting and 1 s keyframes ([10](../docs/10-operations.md)). Tick **New file each time Cubase plays** and repeat the multi-range real-time export. Claude reads the log and the MKV timestamps.
 
+### Session 25 · 20 December 2026 · Owner trial M8-O3: split on replay PASS
+
+The owner repeated the two-range real-time export with R8 (`ce0bb90`) installed and splitting set up in OBS (Advanced output, manual splitting, NVENC `keyint: 30`), and got two video files. The owner confirmed Cubase pre-roll is on. Record: [m8-trials](m8-trials.md#m8-o3--multi-range-real-time-export-with-split-on-replay-owner).
+- One split, 834 ms from request to new file. About 0.66 s at the start of the take was missing. The owner then gave the tempo: 225.25 BPM in 1/4, so the 16-bar pre-roll is 4.26 s. That does not match the ≈ 2.4 s of extra playing per range, so whether the losses fell before the music is **not verified** (the record is corrected). No sliver file from the unknown gaps. Audio LIVE throughout. The companion unloaded cleanly at OBS exit.
+- Docs: 12 (M8-O3 result; pre-roll ≥ about 1.5 s with splitting), 10 (operator advice).
+- Not run: audio decode of the files (no AAC decoder here); silence suspend; the rest of the 12 · Tests Cubase cases. Nothing is committed.
+
+### Session 26 · 20 December 2026 · Dock gets the split switch; user docs for OBS settings
+
+The owner asked for the R8 option in the OBS dock and proper user instructions for the OBS settings, then commit, push and install. Constraint from the owner: no test that takes screen focus, so no OBS trial was run.
+
+**Changes.**
+- `sb::panel`: `PanelInput::split_supported`, `split_on` and `obs_split_ready`; `PanelView::split_visible`, `split_enabled`, `split_on`, `split_note` and `split_note_tone`. 5 new `test_panel_model` cases (25 in all).
+- Panel: a second switch, "New file each time Cubase plays", writes `follow_split`. It is hidden for a source from before R8 (no `split` output from the proc). The OBS profile check reads `Output/Mode`, `AdvOut/RecType`, `AdvOut/RecSplitFile` and `AdvOut/RecSplitFileType`, and an amber line shows when they are not set for manual splitting. The trial log line gains `split=…`, appended at the end.
+- Docs: `docs/release/INSTALL.md` (new section with the OBS steps: Advanced output, Standard recording, split only manually, 1 s keyframes, including the "(Use stream encoder)" case, and Cubase pre-roll); `RELEASE-NOTES.md` (optional modules, qualification status); 10, 12 and 13 (as built).
+
+**Commands run.**
+
+| Command | Exit | Result |
+|---|---|---|
+| `cmake --build out/core --config RelWithDebInfo`, `ctest --test-dir out/core -C RelWithDebInfo` | 0 | 22/22; `test_panel_model` 25 cases |
+| `cmake --build --preset windows-x64-local` (adapters/obs) | 0 | All three modules at /W4 /WX |
+| Read the owner's OBS profile `basic.ini` (read-only) | – | `Mode=Advanced`, `RecType=Standard`, `RecSplitFile=true`, `RecSplitFileType=Manual`: the panel's check would read "ready" for the setup that split correctly in M8-O3 |
+
+**Not run.** `Invoke-M9PanelTrial.ps1` and `Invoke-M8SplitTrial.ps1` open OBS windows (owner's constraint). The new switch's painting and the warning line have not been seen in OBS.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome

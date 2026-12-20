@@ -46,6 +46,10 @@ struct PanelInput {
     bool conflict = false;              // two or more active sources follow
     bool holding_unknown = false;       // owned take held while the transport is unknown
     std::uint32_t stop_hold_left_ms = 0;  // nonzero while the stop hold runs
+    // R8 split on replay.
+    bool split_supported = false;       // the source's proc reports "split" (source from R8 on)
+    bool split_on = false;              // this source's follow_split setting
+    bool obs_split_ready = false;       // OBS profile: Advanced output, standard recording, manual splitting
 };
 
 struct PanelView {
@@ -70,6 +74,12 @@ struct PanelView {
     std::string rec;            // OBS recording readout
     Tone rec_tone = Tone::mute;
     bool rec_pulse = false;
+    // R8: "New file each time Cubase plays", under the follow switch.
+    bool split_visible = false;
+    bool split_enabled = false; // only while following
+    bool split_on = false;
+    std::string split_note;     // OBS not set up for manual splitting; empty otherwise
+    Tone split_note_tone = Tone::mute;
 };
 
 [[nodiscard]] PanelView make_view(const PanelInput& in);

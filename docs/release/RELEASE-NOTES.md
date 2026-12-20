@@ -11,6 +11,13 @@ It is two separate plug-ins:
 Neither plug-in opens the audio interface. Audio stays on this PC and in this logon session. There is
 no network access and no telemetry.
 
+## Optional modules in this build
+
+- **Patient Zero Follow** (`patient-zero-follow.dll`, GPL-2.0, opt-in per source). OBS recording starts when Cubase plays and stops 1.5 s after Cubase stops. Optionally it starts **a new file each time Cubase plays**, for example one file per range of a multi-range real-time export. That needs Advanced output with manual file splitting and a 1 s keyframe interval in OBS; see INSTALL.md.
+- **Patient Zero dock** (`patient-zero-panel.dll`, GPL-2.0, **View → Docks → Patient Zero**). Choose the output vector, see what OBS hears, and switch both follow options. It warns when OBS is not set up to split files.
+
+The audio source does not need either module and does not link the OBS frontend or Qt.
+
 ## Status of this build
 
 Unsigned build. The OBS side and the sender's audio path are qualified with a test harness that
@@ -42,6 +49,7 @@ Their measured figures are not yet published here.
   interface clock, A/V offset) have not been written up. Calibrate OBS's **Sync Offset** for your own
   camera and capture chain.
 - **OBS 33.1.0-beta1:** harness-level only.
+- **Transport follow and file splitting:** owner-tested on one machine. Play/stop and a two-range real-time export each gave the expected recordings, on OBS 33.1.0-beta1 with NVENC. The other Cubase cases are untested: Record, cycle, locate while playing, and closing the project while recording. A silent passage is untested too; if Cubase suspends the plug-in during one, it may start an extra file.
 
 ## Known issues and limits
 

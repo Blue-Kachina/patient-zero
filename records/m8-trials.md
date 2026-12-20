@@ -89,3 +89,32 @@ Claude, 13:04–13:07. `tools/scripts/Invoke-M8SplitTrial.ps1`, working tree on 
 - **File 1 holds 180 frames (6.0 s) for 7.33 s between `Recording Start` and the first cut.** About 1.3 s at the start of the take never reached the file (x264 start, first recording of the OBS session). Files 2 and 3 match the wall clock, so a split loses nothing.
 - The first `-NoObsSplit` run failed one check, "one split requested: 2". The script expected one request, but the designed behaviour (unit test `refused_split_is_reported_once`) asks again at every replay and logs the refusal once. The script's expectation was corrected to "split asked at each replay = 2" and the run repeated: PASS. Module behaviour was not changed.
 - Not covered: Cubase itself (owner trial), NVENC, and a split during a real multi-range export.
+
+## M8-O3 · Multi-range real-time export with split on replay (owner)
+
+Owner, 13:15:59. Installed release `ce0bb90` (R8) with the follow companion and panel. OBS 33.1.0-beta1 in Advanced output: MKV, NVENC with `keyint: 30` (1 s at 30 fps), manual file splitting, **New file each time Cubase plays** ticked. Cubase real-time export of cycle-marker ranges 10 (3.463 s) and 11 (6.926 s), both 44.1 kHz 24-bit mono WAVs, with Cubase **pre-roll on**: 16 bars at 225.25 BPM in 1/4, so one bar is 0.266 s and the pre-roll is **4.26 s** as set. Figures come from the OBS log and the MKV block timestamps; the audio was not decoded.
+
+| Time | Event |
+| --- | --- |
+| 13:15:59.814 | `start requested (Cubase playing)` |
+| 13:15:59.888 | `Recording Start`, file 1 |
+| 13:16:05.713 | `holding - transport unknown`: range 10 ended (5.90 s of playing) |
+| 13:16:06.780 | `holding - transport unknown` again. No split between the two lines, so the transport was not playing there |
+| 13:16:07.047 | `new file requested (Cubase played again)`: range 11 began |
+| 13:16:07.881 | OBS `Changing output file`, file 2 — **834 ms** after the request (next keyframe) |
+| 13:16:16.280 | `holding - transport unknown`: range 11 ended (9.23 s of playing) |
+| 13:16:18.047 / 18.651 | stop requested after the hold / `Recording Stop` |
+
+| File | Video frames (30 fps) | Wall time it covers | Note |
+|---|---|---|---|
+| `13-15-59.mkv` | 220 (7.33 s) | 7.99 s (Start to cut) | About 0.66 s at the start is not in the file (encoder start, as in M8-O2) |
+| `13-16-07.mkv` | 325 (10.83 s) | 10.77 s (cut to Stop) | Nothing lost |
+
+- **Extra playing time does not match the pre-roll as set.** Each range played about 2.3–2.4 s longer than its WAV (2.44 s and 2.31 s, from the log edges ±33 ms), not the 4.26 s of pre-roll set. The real-time export may apply less pre-roll than set, or part of the extra time is a tail after the range. **Unresolved without decoding the audio.** If at least about 0.9 s of the extra is before the music, both losses fall in silence: 0.66 s at the start of file 1 and the 0.83 s cut lag. The owner reports the result looks right, but whether each range starts whole has not been checked against the audio.
+- Exactly one split; no sliver file from the two unknown gaps between the ranges. Audio stayed bit-for-bit LIVE with 0 gaps and 0 starvations through 4 reconnects. The companion logged `unloaded` when OBS closed (13:18:08).
+
+| Test | Expected | Actual | Result |
+|---|---|---|---|
+| One file per export range (R8) | 2 files | 2 files | **PASS** (owner: "That pretty much nailed it") |
+| Range starts not cut | Cut lag and start latency inside the pre-roll | 0.66 s and 0.83 s; how much of the 2.4 s extra comes before the music is unknown | **NOT VERIFIED** (owner: looks right) |
+| Companion unload at OBS exit | `unloaded`, no crash | `unloaded` | **PASS** |
