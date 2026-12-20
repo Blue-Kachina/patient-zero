@@ -28,7 +28,7 @@ harness that loads the real VST3 into the Steinberg SDK host. Cubase-specific ga
 | 44.1 kHz/128, 96 kHz/128, 48 kHz/64, 48 kHz/256, 48 kHz/512 | 15-minute trials: no faults |
 | Sender cost (SDK host, 48 kHz, 64–512) | See the T19 record; Cubase measurement pending |
 
-Other sample rates are not supported: the source reports **RATE** for them.
+**OBS must run at 48 kHz stereo** (**Settings → Audio**, then restart OBS). At 44.1 kHz or any other OBS rate the source stays silent and shows "Set OBS to 48 kHz stereo". The Cubase project can use 44.1, 48 or 96 kHz; the source converts it. Other Cubase rates are not captured: the source reports **RATE**.
 
 ## Not yet qualified
 
@@ -42,6 +42,7 @@ Other sample rates are not supported: the source reports **RATE** for them.
 
 ## Known issues and limits
 
+- OBS must be set to 48 kHz (see **Tested**). A 44.1 kHz OBS gives a silent source until it is switched and restarted.
 - The binaries are unsigned. Windows SmartScreen or antivirus tools may warn.
 - Both plug-ins need the Microsoft Visual C++ 2015–2022 x64 runtime. Cubase and OBS install it.
 - In one of two 2-hour soaks, the receiver re-anchored its timing five times, in four separate one-second samples. Each time OBS's own audio
