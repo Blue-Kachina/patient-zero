@@ -34,12 +34,13 @@ function Hash([string]$p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Has
 # ---- packages -------------------------------------------------------------------------------
 function New-SyntheticPackage([string]$Dir, [string]$Tag) {
     New-Item -ItemType Directory -Force "$Dir\vst3\patient-zero.vst3\Contents\x86_64-win", "$Dir\vst3\patient-zero.vst3\Contents\Resources",
-    "$Dir\obs\patient-zero-obs\bin\64bit", "$Dir\obs\patient-zero-obs\data\locale", "$Dir\obs\patient-zero-follow\bin\64bit" | Out-Null
+    "$Dir\obs\patient-zero-obs\bin\64bit", "$Dir\obs\patient-zero-obs\data\locale", "$Dir\obs\patient-zero-follow\bin\64bit", "$Dir\obs\patient-zero-panel\bin\64bit" | Out-Null
     Set-Content "$Dir\vst3\patient-zero.vst3\Contents\x86_64-win\patient-zero.vst3" "vst3 binary $Tag"
     Set-Content "$Dir\vst3\patient-zero.vst3\Contents\Resources\moduleinfo.json" '{ "CID": "B1D65FF0074444FAA72CEF6EF031DF59" }'
     Set-Content "$Dir\obs\patient-zero-obs\bin\64bit\patient-zero-obs.dll" "obs binary $Tag"
     Set-Content "$Dir\obs\patient-zero-obs\data\locale\en-US.ini" "PatientZero=`"Patient Zero $Tag`""
     Set-Content "$Dir\obs\patient-zero-follow\bin\64bit\patient-zero-follow.dll" "follow binary $Tag"
+    Set-Content "$Dir\obs\patient-zero-panel\bin\64bit\patient-zero-panel.dll" "panel binary $Tag"
     "{ `"version`": `"$Tag`", `"commit`": `"$('0' * 40)`" }" | Set-Content "$Dir\BUILD-RECORD.json"
     Copy-Item $setup $Dir
     Get-ChildItem $Dir -Recurse -File | Where-Object Name -ne 'SHA256SUMS.txt' | ForEach-Object {
@@ -244,6 +245,27 @@ $r = Run $pkgB @('-SkipVst3', '-Follow', '-PortableObs', $port2) -ObsScan "$port
 Check 'portable: companion DLL in obs-plugins\64bit' ($r.Code -eq 0 -and (Test-Path "$port2\obs-plugins\64bit\patient-zero-follow.dll"))
 $r = Run $pkgB @('-SkipVst3', '-PortableObs', $port2, '-Action', 'Uninstall') -ObsScan "$port2\obs-plugins\64bit;$port2\data\obs-plugins"
 Check 'portable uninstall removes the companion' ($r.Code -eq 0 -and -not (Test-Path "$port2\obs-plugins\64bit\patient-zero-follow.dll"))
+
+Write-Host '15. -Panel installs the dock module; a plain install leaves it alone; uninstall removes it'
+$panBin = "$obsDir\patient-zero-panel\bin\64bit\patient-zero-panel.dll"
+$r = Run $pkgB @()
+Check 'plain install: exit 0, no panel' ($r.Code -eq 0 -and -not (Test-Path $panBin))
+$r = Run $pkgB @('-Follow', '-Panel')
+Check 'exit 0' ($r.Code -eq 0)
+Check 'panel installed and matches' ((Test-Path $panBin) -and (Hash $panBin) -eq (Hash "$pkgB\obs\patient-zero-panel\bin\64bit\patient-zero-panel.dll"))
+Check 'companion installed with it' (Test-Path $folBin)
+Check 'manifest lists the panel' ((Get-Content "$state\installed.json" -Raw) -match 'patient-zero-panel')
+$r = Run $pkgB @()
+Check 'plain reinstall keeps the panel, no other-copy prompt' ($r.Code -eq 0 -and (Test-Path $panBin))
+$r = Run $pkgB @('-Panel', '-SkipObs')
+Check '-Panel with -SkipObs refused' ($r.Code -eq 1)
+$r = Run $pkgB @('-Panel')
+$r = Run $pkgB @('-Action', 'Uninstall')
+Check 'uninstall removes the panel' ($r.Code -eq 0 -and -not (Test-Path "$obsDir\patient-zero-panel"))
+$r = Run $pkgB @('-SkipVst3', '-Panel', '-PortableObs', $port2) -ObsScan "$port2\obs-plugins\64bit;$port2\data\obs-plugins"
+Check 'portable: panel DLL in obs-plugins\64bit' ($r.Code -eq 0 -and (Test-Path "$port2\obs-plugins\64bit\patient-zero-panel.dll"))
+$r = Run $pkgB @('-SkipVst3', '-PortableObs', $port2, '-Action', 'Uninstall') -ObsScan "$port2\obs-plugins\64bit;$port2\data\obs-plugins"
+Check 'portable uninstall removes the panel' ($r.Code -eq 0 -and -not (Test-Path "$port2\obs-plugins\64bit\patient-zero-panel.dll"))
 
 Check 'unrelated plug-ins untouched at the end' ((Get-Unrelated) -eq $unrelated)
 Write-Host ''

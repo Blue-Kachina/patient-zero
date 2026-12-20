@@ -981,6 +981,33 @@ The owner tested the installed `408a9b1` release live and reported it works ("It
 
 **Next.** M9 step 1: `sb::PanelModel` in `core/` with `test_panel_model` covering the 12 receiver states and the 9 follow states.
 
+### Session 23 · 20 December 2026 · M9 OBS panel built; isolated trial PASS on 33.0.3 and 33.1.0-beta1
+
+**Goal.** Build docs/13 steps 1–6: core view model, companion state proc, `patient-zero-panel` dock DLL, release staging and setup. Proof: unit tests, an import check, an isolated portable-OBS trial on both pinned hosts, and setup tests in both shells.
+
+**Environment.** Windows 11 x64 (10.0.26300), VS 2022 (MSVC, generator "Visual Studio 17 2022"), libobs headers 31.1.1, obs-deps Qt6 2025-07-11 (Qt 6.8.3). Hosts: portable OBS 33.0.3 and 33.1.0-beta1 (runtime Qt 6.11.1). The owner's installed OBS 33.1.0 was not touched.
+
+**Changes.** `core/include/sb/panel_model.hpp`, `core/src/panel_model.cpp`, `tests/unit/test_panel_model.cpp` (new); `sb::follow::TransportFollow` gained `in_unknown_hold()` and `stop_hold_left_ns()` (test `m9_hold_views_for_the_panel`); `adapters/obs/src/patient-zero-follow.cpp` publishes `patient_zero_follow_state`; `adapters/obs/src/patient-zero-panel.cpp` and its CMake target (new); `patient-zero-source.hpp` gained `SB_OBS_FOLLOW_STATE_PROC` and `SB_OBS_PANEL_DOCK_ID`; `tools/scripts/Invoke-M9PanelTrial.ps1` (new); `New-ReleaseStage.ps1` (stages the panel and fails if `patient-zero-obs.dll` imports Qt or `obs-frontend-api`); `Setup-PatientZero.ps1 -Panel`, `tools/release/Install-Full.cmd`, setup test case 15. Docs: 13 (status, as built), 05, 12 (isolated trial results), 08, 01 (R7), README, release INSTALL.md. Design canvas unchanged this session.
+
+**Commands run.**
+
+| Command | Exit | Result |
+|---|---|---|
+| `cmake --preset core-win-x64`; `cmake --build --preset core-win-x64`; `ctest --preset core-win-x64 -j 8` | 0 | 22/22 tests, including `test_panel_model` (20 cases) and `test_transport_follow` |
+| `cmake --preset windows-x64-local`; `cmake --build --preset windows-x64-local` (adapters/obs) | 0 | `patient-zero-obs`, `-follow`, `-panel` built with /W4 /WX |
+| `dumpbin /dependents` on the three DLLs | 0 | obs: obs.dll and CRT only; follow: + obs-frontend-api; panel: + obs-frontend-api, Qt6Core, Qt6Gui, Qt6Widgets |
+| `tools/scripts/Invoke-M9PanelTrial.ps1 -HostRoot out\hosts\obs-33.0.3` | 0 | PASS 17/17 (before the "never manual" check was added) |
+| `tools/scripts/Invoke-M9PanelTrial.ps1 -HostRoot out\hosts\obs-33.1.0-beta1` | 0 | PASS 18/18 (final) |
+| `tests/release/Test-SetupPatientZero.ps1 -Shell powershell.exe` and `-Shell pwsh` | 0 | PASS, cases 1–15 |
+
+**Trial findings, fixed and covered by tests.** (1) Between the companion's stop request and OBS's stop (~0.6 s) the panel showed the take as running again; it now shows REC · STOPPING. (2) On 33.1.0-beta1 OBS reported the new recording one companion tick before the companion marked it owned, so the panel showed "YOURS" for one poll; a recording with a pending start now counts as ours. (3) In a 300 px dock the readouts were clipped; they now stack below 520 px. The trial saves panel screenshots (`out/m9/trial-*/panel/view-*.png`, not in Git).
+
+**Also measured for M8.** In the same trials the companion turned one scripted play/stop into exactly one recording. Start came 62–78 ms after the request and stop 0.59–0.60 s after it, across four runs. OBS closed cleanly with following on. These were the isolated M8 cases for recording count and unload at exit; manual recording and two followers are still not run.
+
+**Not run.** The owner's trial (docs/13 step 7). A light OBS theme, HiDPI scaling, two sources (picker), a release stage from a commit (`New-ReleaseStage.ps1`). Fonts are not bundled and the dot does not pulse (docs/13 · As built).
+
+**Next.** Commit, restage the release from that commit, then the owner installs with `Install-Full.cmd` and opens View → Docks → Patient Zero.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome

@@ -91,6 +91,8 @@ Only after M7, unless the owner overrides. [R6](01-product.md#decision-log--revi
 
 **Exit** As in [13 · Work order](13-obs-panel.md#work-order-and-tests). `patient-zero-obs.dll` imports and the M3a/M8 trials are unchanged.
 
+**Status (Session 23).** Steps 0–6 built. The core model has 20 unit cases. The isolated trial (`Invoke-M9PanelTrial.ps1`) passed 18/18 on portable OBS 33.0.3 and 33.1.0-beta1. Setup tests pass in both shells, including the new case 15. `patient-zero-obs.dll` still imports neither Qt nor the frontend API, and staging now fails if it ever does. Open: the owner's trial (step 7: theme, HiDPI, docking, two sources, close with the panel open), bundled fonts and the pulsing dot.
+
 ## Suggested subsequent session prompt
 
 > Read CLAUDE.md and the latest progress record. Implement the next unblocked milestone in docs/08-delivery.md. Run its tests and preserve the results. Treat the reference scripts as independent oracles. Stop at the milestone boundary with a brief list of what worked, what remains unverified and how to reproduce it.

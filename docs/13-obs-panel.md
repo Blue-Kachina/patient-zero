@@ -1,8 +1,8 @@
-# 13 · OBS panel (accepted, not built)
+# 13 · OBS panel (built, isolated trial passed)
 
 [Decision R7](01-product.md#decision-log--revisions) / [OBS source](05-obs.md) / [Transport follow](12-transport-follow.md) / [Build](07-build.md)
 
-**Status: R7 accepted by the owner 2026-12-20. Step 0 (canvas) done the same day; nothing else built.** It plans the Specimen-style OBS panel drawn on the design canvas ("OBS side · receiver" row: source panel, native properties, 12 receiver states) and adds the transport-follow controls that were built after the mock-up (M8).
+**Status: built 2026-12-20 (Session 23). Steps 0–6 done; the isolated trial `tools/scripts/Invoke-M9PanelTrial.ps1` passed 18/18 on portable OBS 33.0.3 and 33.1.0-beta1 (both run Qt 6.11.1; the panel is built against Qt 6.8.3). Step 7, the owner's trial on the real OBS, is pending.** See [As built](#as-built) for where the build differs from this plan. It plans the Specimen-style OBS panel drawn on the design canvas ("OBS side · receiver" row: source panel, native properties, 12 receiver states) and adds the transport-follow controls that were built after the mock-up (M8).
 
 ## What OBS allows
 
@@ -42,7 +42,7 @@ Light or dark Specimen is picked from the luminance of OBS's palette, so the pan
 
 - Everything runs on the OBS UI thread: a `QTimer` at 250 ms calls the procs (atomic snapshots, safe from any thread) and repaints only when the model changes. Nothing touches the audio thread or the receiver worker.
 - No raw source pointers are kept: weak references are upgraded for each tick and released afterwards. A source that disappears empties the panel.
-- On `OBS_FRONTEND_EVENT_EXIT` and in `obs_module_unload`, stop the timer, release weak refs and call `obs_frontend_remove_dock`. Nothing outlives the module.
+- On `OBS_FRONTEND_EVENT_SCRIPTING_SHUTDOWN` stop the timer. On `OBS_FRONTEND_EVENT_EXIT` call `obs_frontend_remove_dock`, which deletes the dock and the panel. Nothing outlives the module. (As built: removal happens on EXIT, not in `obs_module_unload`. In OBS 31.1.1 `OBSBasic::closeEvent` saves the dock layout, fires SCRIPTING_SHUTDOWN, clears scene data, fires EXIT and only then drops the frontend API. Module unload runs later, in `obs_shutdown`, when the API is gone.)
 - If the panel is not installed or fails to load, audio capture and transport follow behave exactly as today.
 
 ## Qt compatibility
@@ -63,6 +63,18 @@ The plug-in template already supports `ENABLE_QT` and the buildspec pins obs-dep
 | 7 | Owner trial on the real OBS: theme, HiDPI (125/150 %), docking/floating, two sources, close OBS with the panel open | Trial record in `records/` |
 
 **Exit.** Steps 1–6 green. The owner's trial is recorded. The audio module's imports and the M3a/M8 trials are unchanged.
+
+## As built
+
+- **Files.** `core/include/sb/panel_model.hpp`, `core/src/panel_model.cpp` (MIT, no Qt or libobs), `tests/unit/test_panel_model.cpp` (20 cases), `adapters/obs/src/patient-zero-panel.cpp` (one file; no `Q_OBJECT`, so AUTOMOC stays off), the `patient-zero-panel` target in `adapters/obs/CMakeLists.txt` (the template's `ENABLE_QT` stays off for the audio module).
+- **Source tracking.** The panel keeps the selected source's UUID, not a weak reference. Each 250 ms tick runs `obs_enum_sources` and `obs_get_source_by_uuid`, and releases the source again. It polls only while the dock is visible.
+- **Companion proc** `patient_zero_follow_state(out bool recording, owned, start_pending, stop_pending, blocked, conflict, holding_unknown, out int stop_hold_left_ms)`: the follow tick publishes one atomic word. `TransportFollow` gained the read-only `in_unknown_hold()` and `stop_hold_left_ns()`.
+- **States beyond the canvas.** REC · STARTING (start requested), REC · STOPPING (stop requested, OBS has not confirmed yet), NO SOURCE, UPDATE NEEDED (VERSION) and UNAVAILABLE (an unknown code). The stop-hold readout counts down ("REC · STOPS IN 1.3 S").
+- **Trial fixes.** Two races found by the trial are covered by unit tests. During the ~0.6 s between the stop request and OBS's stop, the panel showed the take as running again; it now shows STOPPING. OBS reports a new recording one companion tick before the companion marks it owned, so for one poll the panel said "YOURS"; a running recording with a pending start now counts as Patient Zero's.
+- **Narrow dock.** Below 520 px the letter sits above the grid, and the readouts and stats stack.
+- **Not yet as planned.** Fonts are not bundled: the panel asks for Inter and IBM Plex Mono and falls back to Segoe UI and Cascadia Mono/Consolas. The status dot does not pulse (no animation timer). The light palette is chosen from OBS's window colour but was only seen with the default dark theme. HiDPI scaling is untested.
+- **Trial hook.** With `SB_PANEL_TRIAL` set, the panel shows its dock at load, clicks C at 5 s and follow at 8 s, logs every view change and, if the value is an existing folder, saves a PNG per view. The trial script alone sets it.
+- **Packaging.** `New-ReleaseStage.ps1` stages `obs\patient-zero-panel`, records its imports and the Qt headers version in `BUILD-RECORD.json`, and fails if `patient-zero-obs.dll` imports Qt or `obs-frontend-api`. `Setup-PatientZero.ps1 -Panel` and `Install-Full.cmd` (follow + panel) install it; setup test case 15 covers it.
 
 ## Effort
 

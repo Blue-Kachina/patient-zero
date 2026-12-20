@@ -109,6 +109,14 @@ public:
     [[nodiscard]] bool start_pending() const noexcept { return start_pending_; }
     [[nodiscard]] bool stop_pending() const noexcept { return stop_pending_; }
     [[nodiscard]] bool blocked() const noexcept { return blocked_until_stopped_; }
+    // M9 (docs/13): read-only views for the companion's state proc, which the OBS panel shows.
+    [[nodiscard]] bool in_unknown_hold() const noexcept { return in_unknown_hold_; }
+    // Time left before an owned take is stopped; 0 when no stop hold is running.
+    [[nodiscard]] std::uint64_t stop_hold_left_ns(std::uint64_t now_ns) const noexcept {
+        if (!in_stop_hold_ || !owned_ || !recording_) return 0;
+        const std::uint64_t elapsed = now_ns >= stopped_since_ ? now_ns - stopped_since_ : 0;
+        return elapsed >= s_.stop_hold_ns ? 0 : s_.stop_hold_ns - elapsed;
+    }
 
 private:
     Decision request_start(std::uint64_t now, Reason why) noexcept;

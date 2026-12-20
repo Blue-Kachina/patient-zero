@@ -84,3 +84,42 @@ if(SB_BUILD_FOLLOW)
     VERBATIM
   )
 endif()
+
+# M9 (docs/13, R7): optional dock module with the Specimen panel. It alone links Qt (OBS's own
+# runtime, pinned by buildspec.json qt6); the audio module above still links neither Qt nor the
+# frontend API. AUTOMOC stays off: the panel declares no signals or slots of its own.
+option(SB_BUILD_PANEL "Build the patient-zero-panel dock module" ON)
+if(SB_BUILD_PANEL)
+  find_package(obs-frontend-api REQUIRED)
+  find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
+  add_library(patient-zero-panel MODULE src/patient-zero-panel.cpp)
+  target_include_directories(patient-zero-panel PRIVATE src)
+  target_link_libraries(
+    patient-zero-panel
+    PRIVATE OBS::libobs OBS::obs-frontend-api Qt6::Core Qt6::Gui Qt6::Widgets sb-core
+  )
+  target_compile_options(patient-zero-panel PRIVATE /W4 /WX /utf-8 /permissive- /Zc:__cplusplus)
+  set_target_properties(patient-zero-panel PROPERTIES PREFIX "" OUTPUT_NAME patient-zero-panel AUTOMOC OFF)
+  install(
+    TARGETS patient-zero-panel
+    RUNTIME DESTINATION "patient-zero-panel/bin/64bit"
+    LIBRARY DESTINATION "patient-zero-panel/bin/64bit"
+  )
+  install(
+    FILES "$<TARGET_PDB_FILE:patient-zero-panel>"
+    CONFIGURATIONS RelWithDebInfo Debug Release
+    DESTINATION "patient-zero-panel/bin/64bit"
+    OPTIONAL
+  )
+  add_custom_command(
+    TARGET patient-zero-panel
+    POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/rundir/$<CONFIG>"
+    COMMAND
+      "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:patient-zero-panel>"
+      "$<$<CONFIG:Debug,RelWithDebInfo,Release>:$<TARGET_PDB_FILE:patient-zero-panel>>"
+      "${CMAKE_CURRENT_BINARY_DIR}/rundir/$<CONFIG>"
+    COMMENT "Copy patient-zero-panel to rundir"
+    VERBATIM
+  )
+endif()

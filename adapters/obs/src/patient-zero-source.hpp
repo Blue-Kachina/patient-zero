@@ -21,6 +21,10 @@ extern "C" {
 #define SB_OBS_SETTING_FOLLOW "follow_transport"
 // Global proc registered only by the optional patient-zero-follow companion module.
 #define SB_OBS_FOLLOW_PRESENT_PROC "patient_zero_follow_present"
+// M9 (docs/13): read-only companion state for the OBS panel (atomics only, any thread).
+#define SB_OBS_FOLLOW_STATE_PROC "patient_zero_follow_state"
+// M9: optional panel module. Persisted: OBS stores the dock layout under this ID.
+#define SB_OBS_PANEL_DOCK_ID "patient_zero_panel"
 
 void sb_obs_register_source(void);
 

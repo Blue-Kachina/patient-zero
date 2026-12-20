@@ -153,6 +153,26 @@ SB_TEST(play_starts_and_stop_hold_stops_owned) {
     SB_CHECK(r.step(playing()).action == Action::start);  // next take
 }
 
+SB_TEST(m9_hold_views_for_the_panel) {
+    Rig r;
+    SB_CHECK_EQ(r.f.stop_hold_left_ns(r.now), std::uint64_t{0});
+    SB_CHECK(r.step(playing()).action == Action::start);
+    r.f.on_recording_started();
+    SB_CHECK(r.run(playing(), 200).action == Action::none);
+    SB_CHECK_EQ(r.f.stop_hold_left_ns(r.now), std::uint64_t{0});  // playing: no hold
+    SB_CHECK(r.step(stopped()).action == Action::none);
+    const std::uint64_t left0 = r.f.stop_hold_left_ns(r.now);
+    SB_CHECK(left0 > 0 && left0 <= 1500 * kMs);
+    SB_CHECK(r.run(stopped(), 500).action == Action::none);
+    const std::uint64_t left1 = r.f.stop_hold_left_ns(r.now);
+    SB_CHECK(left1 < left0 && left1 > 0);
+    SB_CHECK_EQ(r.f.stop_hold_left_ns(r.now + 10'000 * kMs), std::uint64_t{0});  // never underflows
+    SB_CHECK(!r.f.in_unknown_hold());
+    SB_CHECK(r.step(unknown()).action == Action::none);
+    SB_CHECK(r.f.in_unknown_hold());
+    SB_CHECK_EQ(r.f.stop_hold_left_ns(r.now), std::uint64_t{0});  // unknown cancels the stop hold
+}
+
 SB_TEST(play_during_hold_cancels_it) {
     Rig r;
     SB_CHECK(r.step(playing()).action == Action::start);

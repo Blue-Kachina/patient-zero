@@ -58,7 +58,7 @@ Cubase audio engine ──► Send insert ────────────�
 | [10 · Operator guide](docs/10-operations.md) | How do we wire the rig, calibrate, troubleshoot and roll back? |
 | [11 · Research register](docs/11-evidence.md) | Which claims have upstream support? Which decisions need bench evidence? |
 | [12 · Transport follow (M8, built, play/stop qualified by owner)](docs/12-transport-follow.md) | How could OBS start and stop a recording with the Cubase transport? |
-| [13 · OBS panel (R7 accepted, not built)](docs/13-obs-panel.md) | Can the OBS side get the Specimen UI, and what would it take? |
+| [13 · OBS panel (M9, built, isolated trial passed)](docs/13-obs-panel.md) | Can the OBS side get the Specimen UI, and what would it take? |
 | [Verification tools](verification/README.md) | How do we rerun the byte, clock and stereo checks? |
 | [Progress record](records/progress.md) · [Trial template](records/trial-template.md) | What has actually been demonstrated? |
 

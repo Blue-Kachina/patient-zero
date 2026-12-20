@@ -16,12 +16,15 @@
        obs\patient-zero-obs\data\locale\en-US.ini
        obs\patient-zero-follow\bin\64bit\patient-zero-follow.dll   optional M8 companion (docs/12),
                                                       installed only with Setup -Follow
+       obs\patient-zero-panel\bin\64bit\patient-zero-panel.dll     optional M9 dock (docs/13, Qt from
+                                                      OBS's runtime), installed only with Setup -Panel
        licenses\  MIT (sender, tools), GPL-2.0 (OBS adapter), Steinberg VST3 SDK (MIT),
                   libsamplerate (BSD-2-Clause), obs-plugintemplate (GPL-2.0 text),
                   VSTGUI (BSD-3-Clause, when the sender is built with the R4 editor)
        dependencies.lock.json, BUILD-RECORD.json (commit, toolchain, hashes, imports, IDs),
        INSTALL.md, RELEASE-NOTES.md (from docs\release\), SHA256SUMS.txt,
-       Setup-PatientZero.ps1 with Install.cmd, Install-WithFollow.cmd, Uninstall.cmd and Restore.cmd
+       Setup-PatientZero.ps1 with Install.cmd, Install-WithFollow.cmd, Install-Full.cmd, Uninstall.cmd
+       and Restore.cmd
        (from tools\release\)
      plus a corresponding-source ZIP (git archive of the same commit) and a separate symbols ZIP
      that is NOT part of the deliverable.
@@ -104,6 +107,9 @@ if ($PackageOnly -and (Test-Path $stage)) {
     $sf = Join-Path $stage 'obs\patient-zero-follow\bin\64bit\patient-zero-follow.dll'
     $bf = Join-Path $src 'adapters\obs\build_x64\RelWithDebInfo\patient-zero-follow.dll'
     if ((Test-Path $sf) -and (Get-FileHash $sf).Hash -ne (Get-FileHash $bf).Hash) { throw 'staged companion differs from the build; refusing to re-package' }
+    $sp = Join-Path $stage 'obs\patient-zero-panel\bin\64bit\patient-zero-panel.dll'
+    $bp = Join-Path $src 'adapters\obs\build_x64\RelWithDebInfo\patient-zero-panel.dll'
+    if ((Test-Path $sp) -and (Get-FileHash $sp).Hash -ne (Get-FileHash $bp).Hash) { throw 'staged panel differs from the build; refusing to re-package' }
 }
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 $bundleSrc = Join-Path $sendBuild 'VST3\Release\patient-zero.vst3'
@@ -119,6 +125,13 @@ $hasFollow = Test-Path $followDll
 if ($hasFollow) {
     New-Item -ItemType Directory -Force (Join-Path $stage 'obs\patient-zero-follow\bin\64bit') | Out-Null
     Copy-Item $followDll (Join-Path $stage 'obs\patient-zero-follow\bin\64bit\')
+}
+# M9 panel dock (docs/13), same rule.
+$panelDll = Join-Path $src 'adapters\obs\build_x64\RelWithDebInfo\patient-zero-panel.dll'
+$hasPanel = Test-Path $panelDll
+if ($hasPanel) {
+    New-Item -ItemType Directory -Force (Join-Path $stage 'obs\patient-zero-panel\bin\64bit') | Out-Null
+    Copy-Item $panelDll (Join-Path $stage 'obs\patient-zero-panel\bin\64bit\')
 }
 $lic = Join-Path $stage 'licenses'
 Copy-Item (Join-Path $src 'LICENSE') (Join-Path $lic 'LICENSE-patient-zero-MIT.txt')
@@ -140,6 +153,7 @@ foreach ($doc in 'INSTALL.md', 'RELEASE-NOTES.md') {
 # Install/uninstall/rollback script and its double-click wrappers, from the same commit.
 $setupFiles = @('Setup-PatientZero.ps1', 'Install.cmd', 'Uninstall.cmd', 'Restore.cmd')
 if ($hasFollow) { $setupFiles += 'Install-WithFollow.cmd' }
+if ($hasFollow -and $hasPanel) { $setupFiles += 'Install-Full.cmd' }
 foreach ($f in $setupFiles) {
     $p = Join-Path $src "tools\release\$f"
     if (-not (Test-Path $p)) { throw "missing tools\release\$f in $short (the setup script was added after this commit)" }
@@ -155,6 +169,10 @@ function Get-Imports([string]$f) {
 }
 $vstBin = Join-Path $stage 'vst3\patient-zero.vst3\Contents\x86_64-win\patient-zero.vst3'
 $stagedObs = Join-Path $stage 'obs\patient-zero-obs\bin\64bit\patient-zero-obs.dll'
+# docs/05 module contract: the audio module never links Qt or the frontend API (R6, R7).
+$audioImports = Get-Imports $stagedObs
+$forbidden = @($audioImports | Where-Object { $_ -match '^(Qt\d|obs-frontend-api)' })
+if ($forbidden.Count) { throw "patient-zero-obs.dll imports $($forbidden -join ', '); the audio module must stay free of Qt and the frontend API" }
 # moduleinfo.json is JSON5-like (trailing commas): strip them before parsing.
 $moduleInfo = (Get-Content (Join-Path $stage 'vst3\patient-zero.vst3\Contents\Resources\moduleinfo.json') -Raw) -replace ',(\s*[}\]])', '$1' | ConvertFrom-Json
 $sourceId = [regex]::Match((Get-Content (Join-Path $src 'adapters\obs\src\patient-zero-source.hpp') -Raw), 'SB_OBS_SOURCE_ID\s+"([^"]+)"').Groups[1].Value
@@ -177,9 +195,11 @@ $record = [ordered]@{
         runtime_imports = Get-Imports $vstBin
     }
     obs = [ordered]@{ module = 'patient-zero-obs'; source_id = $sourceId; libobs_headers = $bs.dependencies.'obs-studio'.version
-        runtime_imports = Get-Imports $stagedObs
+        runtime_imports = $audioImports
         follow_companion = $(if ($hasFollow) { [ordered]@{ module = 'patient-zero-follow'
-                runtime_imports = Get-Imports (Join-Path $stage 'obs\patient-zero-follow\bin\64bit\patient-zero-follow.dll') } } else { $null }) }
+                runtime_imports = Get-Imports (Join-Path $stage 'obs\patient-zero-follow\bin\64bit\patient-zero-follow.dll') } } else { $null })
+        panel = $(if ($hasPanel) { [ordered]@{ module = 'patient-zero-panel'; dock_id = 'patient_zero_panel'; qt_headers = $bs.dependencies.qt6.version
+                runtime_imports = Get-Imports (Join-Path $stage 'obs\patient-zero-panel\bin\64bit\patient-zero-panel.dll') } } else { $null }) }
     validator = ((Get-Content (Join-Path $logs 'send-validator.log')) | Select-String 'tests passed|Passed' | ForEach-Object { $_.Line.Trim() })
 }
 $record | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $stage 'BUILD-RECORD.json') -Encoding utf8NoBOM

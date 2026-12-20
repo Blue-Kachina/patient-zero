@@ -39,6 +39,7 @@ Get-FileHash .\vst3\patient-zero.vst3\Contents\x86_64-win\patient-zero.vst3, .\o
 
    For a **portable** OBS (a folder containing `portable_mode.txt`), copy `patient-zero-obs.dll` to `<OBS folder>\obs-plugins\64bit\` and `en-US.ini` to `<OBS folder>\data\obs-plugins\patient-zero-obs\locale\`. Portable OBS does not scan `%ProgramData%`.
 4. **Check OBS's audio format.** In OBS open **Settings → Audio**: **Sample Rate** must be 44.1 kHz or 48 kHz and **Channels** Stereo (OBS applies a change only after a restart). At any other setting the source stays silent and its properties say "Set OBS to 44.1 or 48 kHz stereo". The Cubase project can run at 44.1, 48 or 96 kHz.
+   Optional OBS modules sit next to it in `obs\`: `patient-zero-follow` (OBS recording follows the Cubase transport) and `patient-zero-panel` (a Patient Zero dock under **View → Docks**). Copy each folder the same way, or run `Install-WithFollow.cmd` / `Install-Full.cmd` (both modules) instead of copying by hand.
 5. Start Cubase and let it scan. Start OBS and check its log (**Help → Log Files → View Current Log**) for `[patient-zero-obs] loaded` and the path it loaded from.
 6. Follow the operator guide (`docs/10-operations.md` in the source archive): Patient Zero on a post-fader insert, output vector **A**, then **Sources → + → Patient Zero** in OBS with output vector **A**.
 

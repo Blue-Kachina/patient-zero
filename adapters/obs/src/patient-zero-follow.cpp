@@ -47,7 +47,41 @@ State* g = nullptr;
 std::atomic<bool> g_exiting{false};
 std::atomic<int> g_tasks{0};  // queued UI tasks not yet run
 
+// M9 (docs/13): the machine's state as one word, written by the tick and read by the
+// patient_zero_follow_state proc from any thread (the OBS panel's UI timer). Bits 0-6 are flags,
+// bits 32-63 the stop hold left in ms. 0 = nothing known yet.
+enum : std::uint64_t {
+    kViewRecording = 1u << 0, kViewOwned = 1u << 1, kViewStartPending = 1u << 2, kViewStopPending = 1u << 3,
+    kViewBlocked = 1u << 4, kViewConflict = 1u << 5, kViewUnknownHold = 1u << 6,
+};
+std::atomic<std::uint64_t> g_view{0};
+
 void present_proc(void*, calldata_t* cd) { calldata_set_bool(cd, "present", true); }
+
+void state_proc(void*, calldata_t* cd) {
+    const std::uint64_t v = g_view.load(std::memory_order_acquire);
+    calldata_set_bool(cd, "recording", (v & kViewRecording) != 0);
+    calldata_set_bool(cd, "owned", (v & kViewOwned) != 0);
+    calldata_set_bool(cd, "start_pending", (v & kViewStartPending) != 0);
+    calldata_set_bool(cd, "stop_pending", (v & kViewStopPending) != 0);
+    calldata_set_bool(cd, "blocked", (v & kViewBlocked) != 0);
+    calldata_set_bool(cd, "conflict", (v & kViewConflict) != 0);
+    calldata_set_bool(cd, "holding_unknown", (v & kViewUnknownHold) != 0);
+    calldata_set_int(cd, "stop_hold_left_ms", static_cast<long long>(v >> 32));
+}
+
+void publish_view(const sb::follow::TransportFollow& m, sb::follow::Control control, std::uint64_t now) {
+    const std::uint64_t left_ms = m.stop_hold_left_ns(now) / 1'000'000;
+    std::uint64_t v = (left_ms > 0xFFFFFFFFull ? 0xFFFFFFFFull : left_ms) << 32;
+    if (m.recording()) v |= kViewRecording;
+    if (m.owned()) v |= kViewOwned;
+    if (m.start_pending()) v |= kViewStartPending;
+    if (m.stop_pending()) v |= kViewStopPending;
+    if (m.blocked()) v |= kViewBlocked;
+    if (control == sb::follow::Control::conflict) v |= kViewConflict;
+    if (m.in_unknown_hold()) v |= kViewUnknownHold;
+    g_view.store(v, std::memory_order_release);
+}
 
 bool is_patient_zero(obs_source_t* s) {
     const char* id = s ? obs_source_get_id(s) : nullptr;
@@ -161,7 +195,10 @@ void on_tick(void*, float) {
         if (e) g->machine.on_recording_started();
         else g->machine.on_recording_stopped();
     }
-    const sb::follow::Decision d = g->machine.tick(gather(os_gettime_ns()));
+    const std::uint64_t now = os_gettime_ns();
+    const sb::follow::FollowInput in = gather(now);
+    const sb::follow::Decision d = g->machine.tick(in);
+    publish_view(g->machine, in.control, now);
     if (d.reason != sb::follow::Reason::none) blog(LOG_INFO, "%s follow: %s", kTag, sb::follow::to_string(d.reason));
     if (d.action == sb::follow::Action::start) {
         g_tasks.fetch_add(1);
@@ -184,6 +221,11 @@ extern "C" bool obs_module_load(void) {
     if (!g) return false;
     proc_handler_add(obs_get_proc_handler(), "void " SB_OBS_FOLLOW_PRESENT_PROC "(out bool present)", present_proc,
                      nullptr);
+    proc_handler_add(obs_get_proc_handler(),
+                     "void " SB_OBS_FOLLOW_STATE_PROC "(out bool recording, out bool owned, out bool start_pending,"
+                     " out bool stop_pending, out bool blocked, out bool conflict, out bool holding_unknown,"
+                     " out int stop_hold_left_ms)",
+                     state_proc, nullptr);
     signal_handler_connect(obs_get_signal_handler(), "source_create", on_source_create, nullptr);
     obs_enum_sources(enum_existing, nullptr);
     obs_frontend_add_event_callback(on_frontend_event, nullptr);
@@ -209,7 +251,8 @@ extern "C" void obs_module_unload(void) {
     }
     delete g;
     g = nullptr;
-    // The global proc cannot be removed in libobs 31.1.1 (no proc_handler_remove). It only sets
+    g_view.store(0, std::memory_order_release);
+    // The global procs cannot be removed in libobs 31.1.1 (no proc_handler_remove). It only sets
     // an out parameter and is reachable through the global handler, which libobs destroys after
     // modules unload; no source exists by then to ask for it.
     blog(LOG_INFO, "%s unloaded", kTag);

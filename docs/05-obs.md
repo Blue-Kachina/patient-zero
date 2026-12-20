@@ -4,7 +4,7 @@
 
 ## Module contract
 
-Create a native C++ module using the official OBS plug-in template, with a thin C ABI boundary. Keep the default libobs dependency. Disable Qt and the frontend API. (The optional `patient-zero-follow` companion of [12](12-transport-follow.md#obs-companion-module-patient-zero-follow-optional) is a separate DLL and the only one that links the frontend API.) No VST3 subsystem or ASIO subsystem is required inside this module. The receiver can run on a computer where OBS has no active hardware input.
+Create a native C++ module using the official OBS plug-in template, with a thin C ABI boundary. Keep the default libobs dependency. Disable Qt and the frontend API. (The optional `patient-zero-follow` companion of [12](12-transport-follow.md#obs-companion-module-patient-zero-follow-optional) and the optional `patient-zero-panel` dock of [13](13-obs-panel.md) are separate DLLs; only they link the frontend API, and only the panel links Qt.) No VST3 subsystem or ASIO subsystem is required inside this module. The receiver can run on a computer where OBS has no active hardware input.
 
 | Item | Stable value |
 |---|---|
@@ -18,6 +18,7 @@ Create a native C++ module using the official OBS plug-in template, with a thin 
 | Persisted setting (M8) | `follow_transport` bool, default false; a missing key reads false. Enabled in properties only when the companion's global proc `patient_zero_follow_present` answers ([12](12-transport-follow.md)) |
 | Procs | `patient_zero_status(...)` diagnostics; `patient_zero_transport(out int state, out int count, out int age_ms, out bool follow)` (M8; state 0 unknown, 1 stopped, 2 playing; atomics only, any thread) |
 | Optional property | Read-only status snapshot and a refresh button |
+| Optional dock (M9) | `patient-zero-panel`, dock ID `patient_zero_panel` (persisted by OBS). Reads the procs above and the companion's `patient_zero_follow_state`; writes `route` and `follow_transport` through `obs_source_update` ([13](13-obs-panel.md)) |
 
 Use `OBS_DECLARE_MODULE()` and `OBS_MODULE_USE_DEFAULT_LOCALE("patient-zero-obs", "en-US")`. In `obs_module_load` construct a zero-initialized `obs_source_info`, assign named fields and call `obs_register_source`. Keep identifiers and callback addresses alive for module lifetime. Use a source's private state for all per-source data. No process-wide audio singleton. No `audio_render`, video methods, filter callback, render thread hook or custom output object is needed [O3–O5].
 

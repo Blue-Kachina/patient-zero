@@ -21,6 +21,8 @@
        -PortableObs into a portable OBS folder's obs-plugins\64bit and data\obs-plugins.
        With -Follow (Install-WithFollow.cmd) it also installs the optional patient-zero-follow
        companion (docs/12): OBS recording follows the Cubase transport, opt-in per source.
+       With -Panel it also installs the optional patient-zero-panel dock (docs/13): View > Docks >
+       Patient Zero in OBS. Install-Full.cmd installs both.
     6. Verifies the installed bytes and writes %LOCALAPPDATA%\PatientZero\installed.json.
   If any step fails after the backup, it puts the previous files back.
 
@@ -47,6 +49,8 @@ param(
     [switch]$RemoveOldCopies,
     # Also install the optional patient-zero-follow companion module (M8, docs/12).
     [switch]$Follow,
+    # Also install the optional patient-zero-panel dock module (M9, docs/13).
+    [switch]$Panel,
     # Folders searched for other copies (';'-separated also accepted). Defaults: the standard ones.
     [string[]]$Vst3ScanDirs = @(),
     [string[]]$ObsScanDirs = @(),
@@ -64,10 +68,11 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
 $OwnNames = @('patient-zero.vst3', 'streambridge-send.vst3', 'patient-zero-obs', 'streambridge-obs',
-    'patient-zero-obs.dll', 'streambridge-obs.dll', 'patient-zero-follow', 'patient-zero-follow.dll')
-# Without -Follow an installed companion is neither replaced nor reported as another copy.
+    'patient-zero-obs.dll', 'streambridge-obs.dll', 'patient-zero-follow', 'patient-zero-follow.dll',
+    'patient-zero-panel', 'patient-zero-panel.dll')
+# Without -Follow (-Panel) an installed companion (panel) is neither replaced nor reported as another copy.
 $ObsNames = @('patient-zero-obs', 'streambridge-obs', 'patient-zero-obs.dll', 'streambridge-obs.dll',
-    'patient-zero-follow', 'patient-zero-follow.dll')
+    'patient-zero-follow', 'patient-zero-follow.dll', 'patient-zero-panel', 'patient-zero-panel.dll')
 
 function Say([string]$Text) {
     Write-Host $Text
@@ -110,6 +115,7 @@ $doVst3 = -not $SkipVst3
 $doObs = -not $SkipObs
 if (-not ($doVst3 -or $doObs)) { Stop-Script 1 'Nothing to do: both -SkipVst3 and -SkipObs were given.' }
 if ($Follow -and -not $doObs) { Stop-Script 1 '-Follow installs an OBS module; it cannot be combined with -SkipObs.' }
+if ($Panel -and -not $doObs) { Stop-Script 1 '-Panel installs an OBS module; it cannot be combined with -SkipObs.' }
 
 # ---- helpers ---------------------------------------------------------------------------------
 function Assert-Own([string]$Path) {
@@ -195,7 +201,8 @@ function Find-OtherCopies([string[]]$Exclude) {
     foreach ($dir in $(if ($doObs) { $ObsScanDirs } else { @() })) {
         if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
         $found += @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue |
-                Where-Object { $ObsNames -contains $_.Name.ToLowerInvariant() -and ($Follow -or $_.Name -notlike 'patient-zero-follow*') } |
+                Where-Object { $ObsNames -contains $_.Name.ToLowerInvariant() -and ($Follow -or $_.Name -notlike 'patient-zero-follow*') -and
+                    ($Panel -or $_.Name -notlike 'patient-zero-panel*') } |
                 ForEach-Object { $_.FullName })
     }
     $ex = @($Exclude | ForEach-Object { $_.ToLowerInvariant() })
@@ -232,6 +239,15 @@ function Get-InstallItems {
                 $items += [pscustomobject]@{ Src = (Join-Path $fol 'bin\64bit\patient-zero-follow.dll'); Dst = (Join-Path $PortableObs 'obs-plugins\64bit\patient-zero-follow.dll') }
             } else {
                 $items += [pscustomobject]@{ Src = $fol; Dst = (Join-Path $ObsPluginsDir 'patient-zero-follow') }
+            }
+        }
+        if ($Panel) {
+            $pan = Join-Path $PackageRoot 'obs\patient-zero-panel'
+            if (-not (Test-Path -LiteralPath $pan)) { throw 'this package has no patient-zero-panel dock (obs\patient-zero-panel); -Panel needs a release from M9 on' }
+            if ($PortableObs) {
+                $items += [pscustomobject]@{ Src = (Join-Path $pan 'bin\64bit\patient-zero-panel.dll'); Dst = (Join-Path $PortableObs 'obs-plugins\64bit\patient-zero-panel.dll') }
+            } else {
+                $items += [pscustomobject]@{ Src = $pan; Dst = (Join-Path $ObsPluginsDir 'patient-zero-panel') }
             }
         }
     }
@@ -291,6 +307,7 @@ function Invoke-Elevated([string[]]$WritePaths) {
     if ($SkipObs) { $argv += '-SkipObs' }
     if ($RemoveOldCopies) { $argv += '-RemoveOldCopies' }
     if ($Follow) { $argv += '-Follow' }
+    if ($Panel) { $argv += '-Panel' }
     if ($SkipHostCheck) { $argv += '-SkipHostCheck' }
     $exe = (Get-Process -Id $PID).Path
     try {
@@ -410,6 +427,9 @@ function Invoke-Install {
         Say 'Follow companion installed: in the Patient Zero source properties tick "Start and stop OBS recording'
         Say 'with the Cubase transport". A real-time export in Cubase also starts a recording; offline export does not.'
     }
+    if ($Panel) {
+        Say 'Panel installed: in OBS open View > Docks > Patient Zero. It shows and sets the selected source.'
+    }
     Say 'To undo this install, run Restore.cmd. To remove Patient Zero, run Uninstall.cmd.'
 }
 
@@ -431,9 +451,11 @@ function Get-CurrentItems {
             $guess += Join-Path $PortableObs 'obs-plugins\64bit\patient-zero-obs.dll'
             $guess += Join-Path $PortableObs 'data\obs-plugins\patient-zero-obs'
             $guess += Join-Path $PortableObs 'obs-plugins\64bit\patient-zero-follow.dll'
+            $guess += Join-Path $PortableObs 'obs-plugins\64bit\patient-zero-panel.dll'
         } else {
             $guess += Join-Path $ObsPluginsDir 'patient-zero-obs'
             $guess += Join-Path $ObsPluginsDir 'patient-zero-follow'
+            $guess += Join-Path $ObsPluginsDir 'patient-zero-panel'
         }
     }
     , @($guess | Where-Object { Test-Path -LiteralPath $_ })
