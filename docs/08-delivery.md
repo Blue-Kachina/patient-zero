@@ -75,6 +75,12 @@ Run T19–T22 on a real system. Document exact support and any bypass or ASIO-Gu
 
 **Exit** All applicable checks observed green. A missing result is pending. Stable-only distribution is acceptable when explicitly scoped and tested. Mark a failing or untested beta as such. No unverified transport, sample rate or channel count in the published feature list.
 
+## M8 · Transport follow
+
+Only after M7, unless the owner overrides. [R6](01-product.md#decision-log--revisions) was accepted on 2026-12-20. Build [12 · Transport follow](12-transport-follow.md) in its stated order: core `sb::TransportFollow` and tests, protocol 1.1 vectors and decoders, sender words, receiver snapshot and proc, optional `patient-zero-follow` companion, isolated OBS trial, owner Cubase trial.
+
+**Exit** Every test in [12 · Tests](12-transport-follow.md#tests) is green, or left pending with the blocker named. OBS start latency is measured and documented. The sender null test and latency query are unchanged. A 1.0 reader shows VERSION against a 1.1 sender.
+
 ## Suggested subsequent session prompt
 
 > Read CLAUDE.md and the latest progress record. Implement the next unblocked milestone in docs/08-delivery.md. Run its tests and preserve the results. Treat the reference scripts as independent oracles. Stop at the milestone boundary with a brief list of what worked, what remains unverified and how to reproduce it.

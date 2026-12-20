@@ -819,6 +819,24 @@ Evidence: `out/m3a/trial-*-mix44100-*`, `out/m4/trial-*-mix44100-*` (not in Git)
 
 **Next.** Owner: the measured Cubase gates in the runbook, at 44.1 kHz too if that is the working setting. Engineering: a 15-minute `Invoke-T20Soak.ps1` with a 44.1 kHz mix once the soak script gains `-MixRate`.
 
+### Session 16 · 20 December 2026 · Transport-follow design (R6, proposed)
+
+**Intended outcome.** Owner question: can OBS start and stop recording with the Cubase transport, for music videos that combine a visualizer window with Patient Zero audio? This session wrote a design only. No code, build or test changed.
+
+#### Changes
+
+- New [12 · Transport follow](../docs/12-transport-follow.md): protocol 1.1 transport words (header 88/96), the sender reads `kPlaying` in `process` with two atomic stores, the receiver snapshot and the `patient_zero_transport` proc, the `follow_transport` source setting (default off), the optional `patient-zero-follow` companion module using `obs-frontend-api`, the core `sb::TransportFollow` state machine, tests and open questions.
+- [01](../docs/01-product.md#decision-log--revisions): row **R6, PROPOSED**. It amends "Future changes" on automatic recording, so it needs the owner's acceptance before any interop change.
+- [08](../docs/08-delivery.md): stub milestone **M8 · Transport follow (proposed)**, after M7. README reading map links chapter 12.
+
+#### Commands run
+
+None beyond reading the repository. Nothing was built or tested.
+
+**Owner decision (same day).** R6 accepted as written. The 01 "Future changes" rule now carries the R6 amendment. Chapter 12 and M8 are marked accepted, not built.
+
+**Next.** M8 waits for M7 qualification unless the owner overrides. First M8 step: `sb::TransportFollow` with `test_transport_follow` (portable, no hosts).
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome
