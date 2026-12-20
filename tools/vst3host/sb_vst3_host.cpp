@@ -39,6 +39,8 @@
 #include "common.hpp"
 #include "pluginterfaces/base/funknown.h"
 #include "pluginterfaces/base/smartpointer.h"
+#include "pluginterfaces/gui/iplugview.h"
+#include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivstcomponent.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
@@ -421,6 +423,104 @@ void contract_checks(Instance& in, Checks& c) {
     }
 }
 
+// Copies the window's composed pixels (PW_RENDERFULLCONTENT) to a 32-bit top-down BMP.
+bool snapshot_bmp(HWND wnd, int width, int height, const std::string& path) {
+    HDC screen = GetDC(nullptr);
+    HDC mem = CreateCompatibleDC(screen);
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = width;
+    bi.bmiHeader.biHeight = -height;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bmp = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    bool ok = false;
+    if (bmp && bits) {
+        HGDIOBJ old = SelectObject(mem, bmp);
+        ok = PrintWindow(wnd, mem, 2 /* PW_RENDERFULLCONTENT */) != FALSE;
+        GdiFlush();
+        if (ok) {
+            const DWORD bytes = static_cast<DWORD>(width) * static_cast<DWORD>(height) * 4u;
+            BITMAPFILEHEADER fh{};
+            fh.bfType = 0x4D42;
+            fh.bfOffBits = sizeof fh + sizeof(BITMAPINFOHEADER);
+            fh.bfSize = fh.bfOffBits + bytes;
+            std::ofstream f(path, std::ios::binary);
+            f.write(reinterpret_cast<const char*>(&fh), sizeof fh);
+            f.write(reinterpret_cast<const char*>(&bi.bmiHeader), sizeof bi.bmiHeader);
+            f.write(static_cast<const char*>(bits), bytes);
+            ok = static_cast<bool>(f);
+        }
+        SelectObject(mem, old);
+        DeleteObject(bmp);
+    }
+    DeleteDC(mem);
+    ReleaseDC(nullptr, screen);
+    return ok;
+}
+
+void pump_messages(int ms) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    MSG msg;
+    while (std::chrono::steady_clock::now() < end) {
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
+// Specimen editor (decision R4). The window is an off-screen tool window that never takes
+// focus, so the drawing code runs without showing anything on the user's desktop.
+void editor_checks(Instance& in, Checks& c, const std::string& snapshot_dir) {
+    c.check(in.ctrl->createView("not-an-editor") == nullptr, "createView rejects unknown view types");
+    c.check(in.set_state(2, false), "route B restored for the editor checks");  // main() sets the run's route later
+    IPtr<IPlugView> view = owned(in.ctrl->createView(ViewType::kEditor));
+    c.check(view != nullptr, "createView(editor) returns the Specimen editor");
+    if (!view) return;
+    ViewRect r{};
+    c.check(view->getSize(&r) == kResultOk && r.getWidth() == 720 && r.getHeight() == 420, "editor opens at 720x420");
+    c.check(view->isPlatformTypeSupported(kPlatformTypeHWND) == kResultTrue && view->canResize() == kResultTrue,
+            "editor supports HWND and is resizable");
+    ViewRect small(0, 0, 500, 350), big(0, 0, 900, 700);
+    c.check(view->checkSizeConstraint(&small) == kResultTrue && small.getWidth() == 480 && small.getHeight() == 300 &&
+                view->checkSizeConstraint(&big) == kResultTrue && big.getWidth() == 720 && big.getHeight() == 420,
+            "editor size snaps to 480x300 below 600 px, else 720x420");
+    FUnknownPtr<IPlugViewContentScaleSupport> scale(view);
+    const bool scaled = scale && scale->setContentScaleFactor(1.5f) == kResultOk && view->getSize(&r) == kResultOk &&
+                        r.getWidth() == 1080 && r.getHeight() == 630;
+    c.check(scaled, "editor follows content scale 1.5 (1080x630)");
+    if (scale) scale->setContentScaleFactor(1.0f);
+
+    HWND wnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"patient-zero-editor-check", WS_POPUP,
+                               -32000, -32000, 720, 420, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    bool attached = false, resized = false, removed = false, shots = true;
+    if (wnd) {
+        ShowWindow(wnd, SW_SHOWNOACTIVATE);
+        attached = view->attached(wnd, kPlatformTypeHWND) == kResultOk;
+        pump_messages(250);
+        if (attached && !snapshot_dir.empty()) shots = snapshot_bmp(wnd, 720, 420, snapshot_dir + "/editor-large.bmp");
+        ViewRect compact(0, 0, 480, 300);
+        resized = attached && view->onSize(&compact) == kResultOk && view->getSize(&r) == kResultOk && r.getWidth() == 480;
+        SetWindowPos(wnd, nullptr, 0, 0, 480, 300, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        pump_messages(250);
+        if (attached && !snapshot_dir.empty()) shots = snapshot_bmp(wnd, 480, 300, snapshot_dir + "/editor-compact.bmp") && shots;
+        removed = attached && view->removed() == kResultOk;
+        DestroyWindow(wnd);
+    }
+    c.check(attached && resized && removed, "editor attaches to a window, draws, resizes to compact and detaches");
+    if (!snapshot_dir.empty()) c.check(shots, "editor snapshots written");
+    IPtr<IPlugView> again = owned(in.ctrl->createView(ViewType::kEditor));
+    ViewRect r2{};
+    c.check(again && again->getSize(&r2) == kResultOk && r2.getWidth() == 480 && r2.getHeight() == 300,
+            "a reopened editor keeps the compact size");
+    ViewRect large(0, 0, 720, 420);
+    if (again) again->onSize(&large);  // leave the controller at the default size
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -467,6 +567,8 @@ int main(int argc, char** argv) {
         actions.push_back(act);
     }
     const bool checks = a.flag("--checks");
+    std::string editor_snapshot;  // with --checks: write editor-large.bmp and editor-compact.bmp here
+    (void)a.value("--editor-snapshot", editor_snapshot);
     g_no_output_params = a.flag("--no-output-params");  // A/B: a host that ignores output parameters
     std::string input_wav, start_file, stop_file, save_state, load_state;
     (void)a.value("--input-wav", input_wav);
@@ -504,7 +606,10 @@ int main(int argc, char** argv) {
         ins.push_back(std::move(x));
     }
     Checks c;
-    if (checks) contract_checks(*ins[0], c);
+    if (checks) {
+        contract_checks(*ins[0], c);
+        editor_checks(*ins[0], c, editor_snapshot);
+    }
     // Settings as a project would restore them, before setup.
     if (!load_state.empty()) {
         std::ifstream f(load_state, std::ios::binary);

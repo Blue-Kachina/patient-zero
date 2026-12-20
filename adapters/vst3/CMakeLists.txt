@@ -15,7 +15,8 @@ endif()
 # Never let configure or build touch a real plug-in folder (CLAUDE.md, docs/07).
 set(SMTG_CREATE_PLUGIN_LINK OFF CACHE BOOL "" FORCE)
 set(SMTG_PLUGIN_TARGET_USER_PROGRAM_FILES_COMMON OFF CACHE BOOL "" FORCE)
-set(SMTG_ENABLE_VSTGUI_SUPPORT OFF CACHE BOOL "" FORCE)
+# VSTGUI (BSD-3-Clause, pinned vstgui4 submodule) for the Specimen editor (decision R4).
+set(SMTG_ENABLE_VSTGUI_SUPPORT ON CACHE BOOL "" FORCE)
 set(SMTG_ENABLE_VST3_PLUGIN_EXAMPLES OFF CACHE BOOL "")
 set(SMTG_ENABLE_VST3_HOSTING_EXAMPLES ON CACHE BOOL "")  # validator
 set(SMTG_RUN_VST_VALIDATOR ON CACHE BOOL "")
@@ -42,11 +43,17 @@ smtg_add_vst3plugin(patient-zero
     source/processor.cpp
     source/controller.hpp
     source/controller.cpp
+    source/editor_model.hpp
+    source/editor_model.cpp
+    source/editor.hpp
+    source/editor.cpp
 )
 target_compile_features(patient-zero PRIVATE cxx_std_20)
-target_link_libraries(patient-zero PRIVATE sdk sb-core sb-win)
+target_link_libraries(patient-zero PRIVATE sdk vstgui_support sb-core sb-win)
 # /wd4458: shadowing warning inside the pinned SDK header pluginfactory_constexpr.h (not our code).
 target_compile_options(patient-zero PRIVATE /W4 /WX /permissive- /utf-8 /wd4458)
+# VSTGUI's headers do not build warning-free at /W4; treat them as external (our code keeps /W4 /WX).
+target_compile_options(patient-zero PRIVATE "/external:I${vst3sdk_SOURCE_DIR}/vstgui4" /external:W0)
 smtg_target_configure_version_file(patient-zero)
 if(SMTG_WIN)
     target_sources(patient-zero PRIVATE resource/info.rc)
@@ -74,6 +81,17 @@ add_test(NAME vst3_validator
 add_test(NAME vst3_validator_extensive
     COMMAND $<TARGET_FILE:validator> -e "${PROJECT_BINARY_DIR}/VST3/$<CONFIG>/patient-zero.vst3")
 set_tests_properties(vst3_validator vst3_validator_extensive PROPERTIES LABELS "M3b;T09;validator" TIMEOUT 600)
+
+# Specimen editor model (decision R4): no VSTGUI, no host.
+add_executable(test_editor_model
+    tests/test_editor_model.cpp
+    source/editor_model.cpp
+    "${SB_ROOT}/tests/support/sbtest_main.cpp")
+target_include_directories(test_editor_model PRIVATE source "${SB_ROOT}/tests/support")
+target_compile_features(test_editor_model PRIVATE cxx_std_20)
+target_compile_options(test_editor_model PRIVATE /W4 /WX /permissive- /utf-8)
+add_test(NAME test_editor_model COMMAND test_editor_model)
+set_tests_properties(test_editor_model PROPERTIES LABELS "unit;R4" TIMEOUT 60)
 find_program(SB_PWSH pwsh)
 if(SB_PWSH)
     foreach(scn m3b-basic m3b-double-variable m3b-modes m3b-bypass m3b-level m3b-duplicate m3b-restore

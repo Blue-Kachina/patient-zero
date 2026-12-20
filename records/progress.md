@@ -683,6 +683,51 @@ Logs: `out/rename/`, `out/m3a/trial-*-20261219-2333*`, `out/m4/trial-*-20261219-
 
 **Next.** M7 as before.
 
+### Session 13 · 20 December 2026 · Specimen VST3 editor (R4)
+
+**Commit.** The Specimen editor commit, on top of `d24b446` (R3 rename), branch `m7-qualification`. **Intended outcome.** Implement the owner's chosen "Specimen" design as the sender's editor. This was asked for before M7 qualification, so decision [R4](../docs/01-product.md#decision-log--revisions) was recorded first; it revises D7 for the sender only.
+
+#### Changes
+
+- **New:** `adapters/vst3/source/editor_model.{hpp,cpp}`. Plain C++ with no Steinberg headers: the status table in ParamID 102 order (label, message, colour, pulse, tag), palettes, two layouts (720×420 and 480×300), hit-testing and arrow-key navigation.
+- **New:** `adapters/vst3/source/editor.{hpp,cpp}`. A VSTGUI 4.15.1 editor (`vstgui4` 5db27225) built in code, with one custom-drawn view:
+  - It polls ParamIDs 100–102 on a 33 ms UI timer and edits 100 and 101 with begin/perform/endEdit.
+  - It is resizable and snaps to the two sizes. It supports `IPlugViewContentScaleSupport` through frame zoom.
+  - Palette: light or dark from the Windows app theme (a read-only `AppsUseLightTheme` read). The status dot pulses unless Windows animation effects are off.
+  - Arrow keys move the selection when the editor has focus. Fonts are Segoe UI and Consolas.
+- **Changed:** `Controller::createView` returns the editor; the controller remembers the last editor size in memory (not saved). `SMTG_ENABLE_VSTGUI_SUPPORT` is ON; the plug-in links `vstgui_support`; VSTGUI headers are `/external:W0`.
+- **Unchanged:** `process`, `setProcessing`, the worker, IPC, the `SBST` state, both FUIDs and ParamIDs 100–102.
+- **Tests:**
+  - New `test_editor_model` (10 cases, CTest label `unit;R4`).
+  - Nine new `sb-vst3-host --checks` contract checks: unknown view type rejected; editor created at 720×420; HWND and resizable; size snapping; content scale 1.5 → 1080×630; attach to an off-screen non-activating tool window, draw, resize to compact, detach; a reopened editor keeps its size.
+  - New optional `--editor-snapshot DIR`, which writes `editor-large.bmp` and `editor-compact.bmp` with `PrintWindow(PW_RENDERFULLCONTENT)`.
+- **Docs:** 01 (R4, D7 note), 04 (editor rule), 07 (VSTGUI enabled; BSD-3-Clause notice; fonts), 10 (operator step).
+
+#### Commands run (repo root) and outcomes
+
+| Command | Exit | Result |
+|---|---|---|
+| `cmake -S adapters/vst3 -B out/send -G "Visual Studio 17 2022" -A x64` | 0 | VSTGUI enabled |
+| `cmake --build out/send --config Release --parallel` (first try) | 1 | C4100 and similar /W4 warnings in VSTGUI headers became errors under /WX; fixed by marking them external |
+| same, after the fix | 0 | Post-build validator: 47 passed, 0 failed |
+| `ctest --test-dir out/send -C Release -R test_editor_model` | 0 | 10/10 cases |
+| `out/send/bin/Release/sb-vst3-host.exe --plugin out/send/VST3/Release/patient-zero.vst3 --route A --seconds 1 --checks --editor-snapshot out/editor/snap` | 0 | 34 checks passed, 0 failed; process max 2 µs. Snapshots match the design boards (light palette; Segoe UI and Consolas) |
+| `ctest --test-dir out/send -C Release --output-on-failure` | 0 | 12/12: validator, extensive validator, `test_editor_model` and the nine M3b scenarios (`send_m3b-basic` runs the new editor checks too) |
+
+Not re-run: the core and ipc presets (no change outside `adapters/vst3` and `tools/vst3host`), the OBS trials and the M4 drill.
+
+Logs and snapshots: `out/editor/` (not in Git).
+
+#### Not covered
+
+- The editor in Cubase 16: opening, resizing, HiDPI scaling, the status display while live, keyboard focus and the host's own key handling. A manual check is needed.
+- The dark palette (the test machine's Windows theme was light), and the pulse animation as seen on screen.
+- Screen readers: VSTGUI exposes no UI Automation for a custom view. The host's generic parameter list stays the accessible path.
+- The design's Inter and IBM Plex Mono fonts. Bundling them needs the font files and OFL notices.
+- Capture-path qualification (M7) is still open, and R4 does not change it.
+
+**Next.** Install `out/send/VST3/Release/patient-zero.vst3` by hand (replacing the earlier copy, with Cubase closed) and check the editor in Cubase. Then M7 as before.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome

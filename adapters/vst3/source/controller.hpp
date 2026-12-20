@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
-// Patient Zero edit controller: two parameters, generic editor only (docs/04).
+// Patient Zero edit controller: Output vector, Bypass, read-only Status (docs/04) and the
+// Specimen editor (decision R4).
 #pragma once
 
+#include "editor_model.hpp"
 #include "public.sdk/source/vst/vsteditcontroller.h"
 
 namespace patientzero {
@@ -13,6 +15,10 @@ public:
     }
     Steinberg::tresult PLUGIN_API initialize(Steinberg::FUnknown* context) override;
     Steinberg::tresult PLUGIN_API setComponentState(Steinberg::IBStream* state) override;
+    Steinberg::IPlugView* PLUGIN_API createView(Steinberg::FIDString name) override;
+
+private:
+    ui::SizeClass editor_size_ = ui::SizeClass::large;  // UI only; never saved
 };
 
 }  // namespace patientzero

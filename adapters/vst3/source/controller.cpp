@@ -2,7 +2,9 @@
 #include "controller.hpp"
 
 #include <array>
+#include <cstring>
 
+#include "editor.hpp"
 #include "ids.hpp"
 #include "pluginterfaces/base/ibstream.h"
 #include "sb/state.hpp"
@@ -50,6 +52,12 @@ tresult PLUGIN_API Controller::setComponentState(IBStream* state) {
     setParamNormalized(kRouteParam, sb::route_to_normalized(s.route));
     setParamNormalized(kBypassParam, s.bypass ? 1.0 : 0.0);
     return kResultOk;
+}
+
+IPlugView* PLUGIN_API Controller::createView(FIDString name) {
+    // Specimen editor (decision R4). UI thread only; it uses this controller's parameters.
+    if (name && std::strcmp(name, ViewType::kEditor) == 0) return new Editor(this, &editor_size_);
+    return nullptr;
 }
 
 }  // namespace patientzero
