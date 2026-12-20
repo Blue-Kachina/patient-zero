@@ -1008,6 +1008,20 @@ The owner tested the installed `408a9b1` release live and reported it works ("It
 
 **Next.** Commit, restage the release from that commit, then the owner installs with `Install-Full.cmd` and opens View → Docks → Patient Zero.
 
+### Session 23b · 20 December 2026 · M9 release staged and installed with the companion and the panel
+
+**Commands run.**
+
+| Command | Exit | Result |
+|---|---|---|
+| `tools/scripts/New-ReleaseStage.ps1` | 0 | Clean build of `d6cb30e`. Validator 2/2. `patient-zero-obs.dll` imports neither Qt nor `obs-frontend-api` (now enforced); the panel imports Qt6Core/Gui/Widgets and `obs-frontend-api`. `Install-Full.cmd` staged |
+| `Test-SetupPatientZero.ps1 -Package out\release\patient-zero-0.1.0-win-x64`, both shells | 0 | PASS |
+| `Setup-PatientZero.ps1 -Action Install -Follow -Panel -DryRun`, then without `-DryRun` (owner's request; Cubase and OBS closed) | 0 | 8 package files verified. VST3 bundle and the three OBS modules installed; installed hashes match the package. The previous install (`408a9b1`) is in the `%LOCALAPPDATA%\PatientZero\backup` install backup. No elevation was needed |
+
+**Not run.** The panel has not been opened in the owner's OBS yet (docs/13 step 7).
+
+**Next.** Owner: start OBS, open View → Docks → Patient Zero, and check the log for `[patient-zero-panel] loaded`. Try vector changes, the follow switch, play/stop in Cubase, and closing OBS with the dock open. To go back, run `Restore.cmd`.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome
