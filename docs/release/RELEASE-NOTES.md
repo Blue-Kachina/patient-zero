@@ -23,12 +23,13 @@ harness that loads the real VST3 into the Steinberg SDK host. Cubase-specific ga
 | --- | --- |
 | Windows 11 x64 (build 26300) | Tested |
 | OBS Studio 33.0.3 (x64), portable test profile | Tested: 2-hour soak with x264 encoding, upgrade, rollback, uninstall |
+| OBS mix at 44.1 kHz (33.0.3 and 33.1.0-beta1) | Trials with 44.1, 48 and 96 kHz senders: levels within 0.001 dB, no gaps; recorded markers pass the checker |
 | OBS Studio 33.1.0-beta1 | Harness-level tests only (upgrade, rollback, uninstall). Not supported |
 | 48 kHz, block 128 | 2-hour soak: no gaps, starvations, overruns or re-anchors in a clean run (see known issues) |
 | 44.1 kHz/128, 96 kHz/128, 48 kHz/64, 48 kHz/256, 48 kHz/512 | 15-minute trials: no faults |
 | Sender cost (SDK host, 48 kHz, 64–512) | See the T19 record; Cubase measurement pending |
 
-**OBS must run at 48 kHz stereo** (**Settings → Audio**, then restart OBS). At 44.1 kHz or any other OBS rate the source stays silent and shows "Set OBS to 48 kHz stereo". The Cubase project can use 44.1, 48 or 96 kHz; the source converts it. Other Cubase rates are not captured: the source reports **RATE**.
+**OBS can run at 44.1 kHz or 48 kHz stereo** (**Settings → Audio**). The source plays out at 48 kHz and, at a 44.1 kHz OBS, OBS converts it. Other OBS settings show "Set OBS to 44.1 or 48 kHz stereo". The Cubase project can use 44.1, 48 or 96 kHz; other Cubase rates show **RATE**.
 
 ## Not yet qualified
 
@@ -42,7 +43,7 @@ harness that loads the real VST3 into the Steinberg SDK host. Cubase-specific ga
 
 ## Known issues and limits
 
-- OBS must be set to 48 kHz (see **Tested**). A 44.1 kHz OBS gives a silent source until it is switched and restarted.
+- At a 44.1 kHz OBS the recording passes through two rate converters (the source's, then OBS's). 48 kHz OBS avoids the second one.
 - The binaries are unsigned. Windows SmartScreen or antivirus tools may warn.
 - Both plug-ins need the Microsoft Visual C++ 2015–2022 x64 runtime. Cubase and OBS install it.
 - In one of two 2-hour soaks, the receiver re-anchored its timing five times, in four separate one-second samples. Each time OBS's own audio

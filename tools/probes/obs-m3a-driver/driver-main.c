@@ -139,7 +139,10 @@ static bool wait_status(obs_source_t *src, const char *code, int timeout_ms, str
 }
 
 /* ---- source capture: stereo-id tone analysis ---------------------------------------- */
-#define CAP_FRAMES (48000 * 3)
+#define CAP_FRAMES (48000 * 3) /* 3 s at the highest supported mix rate */
+/* OBS mix rate, read once at driver start (decision R5: 44.1 or 48 kHz). Captures and tone
+   analysis run at this rate, after libobs has resampled the source's 48 kHz packets. */
+static long long g_hz = 48000;
 struct capture {
 	CRITICAL_SECTION cs;
 	long long calls, muted_calls, nonmono, frames;
@@ -192,7 +195,7 @@ static void cap_reset(void)
 	LeaveCriticalSection(&g_cap.cs);
 }
 
-/* Flat-top-windowed amplitude of one frequency (48 kHz output) in dB relative to 0.1 (-20 dBFS).
+/* Flat-top-windowed amplitude of one frequency (at the mix rate g_hz) in dB relative to 0.1 (-20 dBFS).
    Flat-top keeps the level exact while drift correction shifts the tone by a fraction of a bin. */
 static double tone_db(const float *x, long long n, double hz)
 {
@@ -201,7 +204,7 @@ static double tone_db(const float *x, long long n, double hz)
 		const double t = 2 * M_PI * (double)i / (double)(n - 1);
 		const double w = 0.21557895 - 0.41663158 * cos(t) + 0.277263158 * cos(2 * t) - 0.083578947 * cos(3 * t) +
 				 0.006947368 * cos(4 * t);
-		const double ph = 2 * M_PI * hz * (double)i / 48000.0;
+		const double ph = 2 * M_PI * hz * (double)i / (double)g_hz;
 		re += w * x[i] * cos(ph);
 		im += w * x[i] * sin(ph);
 		ws += w;
@@ -219,11 +222,12 @@ struct tones {
 static struct tones cap_tones(void)
 {
 	struct tones t = {-240, -240, -240, -240, g_cap.frames, g_cap.worst_zero_run};
-	if (g_cap.frames >= 48000) {
-		t.l997 = tone_db(g_cap.l + 24000, 12000, 997.0);
-		t.r1499 = tone_db(g_cap.r + 24000, 12000, 1499.0);
-		t.l1499 = tone_db(g_cap.l + 24000, 12000, 1499.0) - t.l997;
-		t.r997 = tone_db(g_cap.r + 24000, 12000, 997.0) - t.r1499;
+	const long long off = g_hz / 2, n = g_hz / 4;
+	if (g_cap.frames >= g_hz) {
+		t.l997 = tone_db(g_cap.l + off, n, 997.0);
+		t.r1499 = tone_db(g_cap.r + off, n, 1499.0);
+		t.l1499 = tone_db(g_cap.l + off, n, 1499.0) - t.l997;
+		t.r997 = tone_db(g_cap.r + off, n, 997.0) - t.r1499;
 	}
 	return t;
 }
@@ -312,12 +316,12 @@ static void tones_at(obs_source_t *src, int rate, bool controls)
 	const struct tones t = cap_tones();
 	const long long nonmono = g_cap.nonmono;
 	LeaveCriticalSection(&g_cap.cs);
-	CHECK(t.frames > 2 * 48000 && fabs(t.l997) <= 0.5 && fabs(t.r1499) <= 0.5,
+	CHECK(t.frames > 2 * g_hz && fabs(t.l997) <= 0.5 && fabs(t.r1499) <= 0.5,
 	      "%d Hz sender: source carries L 997 Hz %+.3f dB, R 1499 Hz %+.3f dB re -20 dBFS (%lld frames)", rate,
 	      t.l997, t.r1499, t.frames);
 	CHECK(t.l1499 < -60.0 && t.r997 < -60.0, "%d Hz sender: no swap, other tone %.1f / %.1f dBc", rate, t.l1499,
 	      t.r997);
-	CHECK(t.worst_zero_run < 48 && nonmono == 0,
+	CHECK(t.worst_zero_run < g_hz / 1000 && nonmono == 0,
 	      "%d Hz sender: continuous (longest exact-zero run %lld frames), timestamps monotonic (%lld bad)", rate,
 	      t.worst_zero_run, nonmono);
 	CHECK(g_mix.nonzero[0] > 0, "%d Hz sender: source reaches mix track 1 (%lld nonzero frames)", rate,
@@ -402,7 +406,7 @@ static void phase_content(obs_source_t *src)
 	CHECK(wait_status(src, "WAIT", 10000, &st), "idle status WAIT with no publisher (got %s)", st.code);
 	mix_reset();
 	sleep_ms(1500);
-	CHECK(g_mix.frames[0] > 48000 && g_mix.nonzero[0] == 0,
+	CHECK(g_mix.frames[0] > g_hz && g_mix.nonzero[0] == 0,
 	      "idle mix track 1 is exact silence (%lld frames, %lld nonzero) - global audio devices disabled",
 	      g_mix.frames[0], g_mix.nonzero[0]);
 	tones_at(src, 48000, true);
@@ -921,8 +925,13 @@ static void *driver_thread(void *arg)
 	LOG("found source '%s' id=%s flags=0x%x mixers=0x%x active=%d", SRC_NAME, obs_source_get_id(src),
 	    obs_source_get_output_flags(src), obs_source_get_audio_mixers(src), obs_source_active(src));
 	struct obs_audio_info oai;
-	CHECK(obs_get_audio_info(&oai) && oai.samples_per_sec == 48000 && oai.speakers == SPEAKERS_STEREO,
-	      "host mix is 48 kHz stereo");
+	const char *want_hz = getenv("SB_DRV_MIX_HZ");
+	const long long want = want_hz ? atoll(want_hz) : 48000;
+	const bool have = obs_get_audio_info(&oai);
+	if (have)
+		g_hz = oai.samples_per_sec;
+	CHECK(have && (long long)oai.samples_per_sec == want && oai.speakers == SPEAKERS_STEREO,
+	      "host mix is %lld Hz stereo (requested %lld)", have ? (long long)oai.samples_per_sec : 0ll, want);
 	CHECK(obs_source_get_output_flags(src) == (OBS_SOURCE_AUDIO | OBS_SOURCE_DO_NOT_DUPLICATE),
 	      "flags AUDIO|DO_NOT_DUPLICATE");
 	CHECK(obs_source_active(src), "scene source is active in the program scene");

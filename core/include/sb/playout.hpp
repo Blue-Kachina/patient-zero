@@ -28,6 +28,12 @@ inline constexpr std::uint64_t kQuietNs = 25'000'000;   // minimum "no records" 
 inline constexpr std::uint32_t kMaxSubmissionsPerTurn = 3;
 inline constexpr std::uint32_t kMaxInputFramesPerTick = kOutHz / 10;  // 100 ms of input
 
+// Host (OBS) mix formats the receiver accepts (decision R5). The receiver always submits kOutHz
+// stereo; libobs gives each source one persistent resampler to the mix rate. Stereo only.
+[[nodiscard]] constexpr bool host_mix_supported(std::uint32_t hz, std::uint32_t channels) noexcept {
+    return channels == 2 && (hz == 44100 || hz == kOutHz);
+}
+
 // Preallocated interleaved stereo ring; pops into planar arrays.
 class StereoFifo {
 public:

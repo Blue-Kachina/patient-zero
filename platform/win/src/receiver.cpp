@@ -442,7 +442,7 @@ struct ReceiverEngine::Impl {
         const bool ok = sink.host_format(rate, ch);
         pub.host_rate.store(rate, std::memory_order_relaxed);
         pub.host_channels.store(ch, std::memory_order_relaxed);
-        const bool good = ok && rate == rx::kOutHz && ch == 2;
+        const bool good = ok && rx::host_mix_supported(rate, ch);  // R5: 44.1 or 48 kHz stereo
         if (!good && format_ok) {
             disconnect(RxStatus::wait, 0);  // release ownership while unsupported
             grid.disarm();
@@ -688,7 +688,7 @@ std::string describe(const RxSnapshot& s) {
             break;
         }
         case RxStatus::format:
-            std::snprintf(b, sizeof b, "Set OBS to 48 kHz stereo (now %u Hz, %u channels).", s.host_rate, s.host_channels);
+            std::snprintf(b, sizeof b, "Set OBS to 44.1 or 48 kHz stereo (now %u Hz, %u channels).", s.host_rate, s.host_channels);
             break;
         case RxStatus::version: std::snprintf(b, sizeof b, "Sender and receiver formats differ on vector %c. Install the matching pair.", letter); break;
         case RxStatus::access: std::snprintf(b, sizeof b, "Access denied on vector %c. Check Windows logon and elevation.", letter); break;
@@ -708,12 +708,12 @@ std::string describe_details(const RxSnapshot& s) {
     std::snprintf(
         b, sizeof b,
         "Vector %c - %s - last error %s\n"
-        "Sender %.1f kHz, pre-pop depth %u..%u frames (%.1f..%.1f ms), correction %+.1f ppm\n"
+        "Sender %.1f kHz, OBS mix %.1f kHz, pre-pop depth %u..%u frames (%.1f..%.1f ms), correction %+.1f ppm\n"
         "Lateness p99 %.1f ms, max %.1f ms\n"
         "Gaps %llu (%llu frames dropped), IPC drops %llu, stale %llu, starvations %llu, overruns %llu\n"
         "Reconnects %llu, busy %llu, timing resets %llu, fades %llu/%llu",
         letter, to_code(s.status), s.last_error == RxStatus::inactive ? "none" : to_code(s.last_error),
-        static_cast<double>(s.input_rate) / 1000.0, s.depth_min, s.depth_max, depth_ms_min, depth_ms_max,
+        static_cast<double>(s.input_rate) / 1000.0, static_cast<double>(s.host_rate) / 1000.0, s.depth_min, s.depth_max, depth_ms_min, depth_ms_max,
         s.correction_ppm, static_cast<double>(s.late_p99_us) / 1000.0, static_cast<double>(s.late_max_us) / 1000.0,
         static_cast<unsigned long long>(s.gaps), static_cast<unsigned long long>(s.gap_frames),
         static_cast<unsigned long long>(s.ipc_drop_delta), static_cast<unsigned long long>(s.stale_records),

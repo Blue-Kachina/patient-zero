@@ -54,7 +54,7 @@ on each due deadline:
     advance schedule as defined in 06
 ```
 
-On a route change while active keep the output time grid running, fill with silence until the new route is primed. Active and unassigned can send timed zeros. Inactive means no output. Observe the host's audio configuration via `obs_get_audio_info` on setup, activation and periodically off the audio callback. Verify the returned Boolean, `samples_per_sec` and `speakers`. v1 requires 48000 and `SPEAKERS_STEREO`. On mismatch display the observed values, release ownership and suppress output until supported. Do not reset the host audio subsystem.
+On a route change while active keep the output time grid running, fill with silence until the new route is primed. Active and unassigned can send timed zeros. Inactive means no output. Observe the host's audio configuration via `obs_get_audio_info` on setup, activation and periodically off the audio callback. Verify the returned Boolean, `samples_per_sec` and `speakers`. v1 accepts a mix of 44100 or 48000 and `SPEAKERS_STEREO` ([R5](01-product.md#decision-log--revisions)). The source always submits 48 kHz stereo; at a 44.1 kHz mix libobs converts it with the source's own persistent resampler and keeps the packet timestamps (`process_audio` / `reset_resampler` in libobs 31.1.1). On mismatch display the observed values, release ownership and suppress output until supported. Do not reset the host audio subsystem.
 
 ## Submission boundary
 
@@ -93,7 +93,7 @@ Check the exact declaration against the chosen libobs headers. If a header uses 
 | LIVE | Vector A · 48 kHz stereo · 39 ms buffered · 0 gaps (example values). |
 | QUIET | Connected. Waiting for real-time audio. |
 | MODE | Cubase reports prefetch, offline or bypass. Show the actual mode. |
-| FORMAT | Set OBS to 48 kHz stereo. |
+| FORMAT | Set OBS to 44.1 or 48 kHz stereo. |
 | VERSION | Sender and receiver formats differ. Install the matching pair. |
 | ACCESS | Check Windows logon and elevation. |
 | STALE | Publisher stopped responding. Reconnecting. |

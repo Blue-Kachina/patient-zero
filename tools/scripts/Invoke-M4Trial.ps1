@@ -12,7 +12,7 @@
            and a new OBS process loads the scene collection OBS itself saved when closing take1.
   In each take the driver records ~14.5 s of track 1 and asks for the clip ("want=play"); the
   12 s clip plays once, unity gain. OBS is then closed while the host keeps playing: the host
-  must show a bit-exact monitor path, no process() call over 1 ms and no error throughout
+  must show a bit-exact monitor path, no process() call busy for 1 ms (thread cycles) and no error throughout
   ("removing OBS cannot interrupt Cubase").
   Nothing is installed. Never touches C:\Program Files\obs-studio, %APPDATA%\obs-studio,
   %ProgramData% or any VST3 folder. Refuses to start if route A is in use.
@@ -20,6 +20,7 @@
 param(
     [string]$HostRoot = 'out\hosts\obs-33.0.3',
     [string]$BinDir = 'out\ipc\tools\ipc\RelWithDebInfo',
+    [ValidateSet(44100, 48000)][int]$MixRate = 48000,   # OBS Settings > Audio > Sample Rate (R5)
     [string]$SendDir = 'out\send',
     [int]$TimeoutSeconds = 240
 )
@@ -34,7 +35,7 @@ $vstHost = (Resolve-Path (Join-Path $SendDir 'bin\Release\sb-vst3-host.exe')).Pa
 $bundle = (Resolve-Path (Join-Path $SendDir 'VST3\Release\patient-zero.vst3')).Path
 $hostName = Split-Path $HostRoot -Leaf
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$outDir = Join-Path $repo "out\m4\trial-$hostName-$stamp"
+$outDir = Join-Path $repo "out\m4\trial-$hostName$(if ($MixRate -ne 48000) { "-mix$MixRate" })-$stamp"
 New-Item -ItemType Directory -Force $outDir | Out-Null
 $fail = [System.Collections.Generic.List[string]]::new()
 function Check([bool]$c, [string]$what) { if ($c) { Write-Host "  ok    $what" } else { Write-Host "  FAIL  $what"; $script:fail.Add($what) } }
@@ -92,6 +93,25 @@ $userIni = Join-Path $cfg 'user.ini'
 $ini = Get-Content $userIni -Raw
 $ini = $ini -replace '(?m)^SceneCollection=.*$', 'SceneCollection=SBM4' -replace '(?m)^SceneCollectionFile=.*$', 'SceneCollectionFile=SBM4.json'
 Set-Content $userIni $ini -Encoding utf8BOM -NoNewline
+
+# ---- OBS mix rate (decision R5: 44.1 or 48 kHz) -----------------------------------------------
+$profileIni = Join-Path $cfg 'basic\profiles\Untitled\basic.ini'
+$pini = Get-Content $profileIni -Raw
+if ($pini -notmatch '(?m)^SampleRate=') { throw "no SampleRate in $profileIni" }
+$pini = $pini -replace '(?m)^SampleRate=.*$', "SampleRate=$MixRate" -replace '(?m)^ChannelSetup=.*$', 'ChannelSetup=Stereo'
+Set-Content $profileIni $pini -Encoding utf8BOM -NoNewline
+$env:SB_DRV_MIX_HZ = "$MixRate"
+
+# audio_check.py (the reference oracle) reads stereo PCM16 at 48 kHz only. A recording made with a
+# 44.1 kHz OBS mix is converted first with the pinned obs-deps ffmpeg; the oracle is unchanged.
+function ConvertTo-Check48k([string]$Wav) {
+    if ($MixRate -eq 48000) { return $Wav }
+    $ff = (Resolve-Path (Join-Path $repo 'adapters\obs\.deps\obs-deps-*-x64\bin\ffmpeg.exe') | Select-Object -First 1).Path
+    $out = [IO.Path]::ChangeExtension($Wav, '.48k.wav')
+    & $ff -hide_banner -loglevel error -y -i $Wav -ar 48000 -ac 2 -c:a pcm_s16le $out
+    if ($LASTEXITCODE) { throw "ffmpeg conversion of $Wav failed" }
+    return $out
+}
 
 # ---- drill input -----------------------------------------------------------------------------
 $inputWav = Join-Path $outDir 'input.wav'
@@ -164,13 +184,20 @@ function Invoke-Take([string]$Take, [string[]]$StateArgs) {
     Check ($h.ExitCode -eq 0 -and $s) "$Take host exit 0 (got $($h.ExitCode))"
     if ($s) {
         Check ($s.null_mismatch -eq 0 -and $s.process_errors -eq 0) "$Take monitor path bit-exact for the whole run, before, during and after OBS closed ($($s.frames) frames)"
-        Check ($s.process_over_1ms -eq 0) "$Take no process() call over 1 ms (max $([math]::Round($s.process_max_us,1)) us); host late blocks $($s.late_blocks)"
+        $i = $ev | Where-Object event -eq 'instance' | Select-Object -Last 1
+        if ($null -ne $i.busy_max_us) {
+            # Same gate as T20 (Session 14): the harness thread runs at normal priority and Windows can
+            # pre-empt it inside process(); the plug-in's own work is the thread's CPU time (cycles).
+            Check ($i.busy_max_us -lt 1000) "$Take no process() call busy for 1 ms or more (busy max $([math]::Round($i.busy_max_us,1)) us; wall max $([math]::Round($s.process_max_us,1)) us, $($s.process_over_1ms) wall-clock pre-emptions over 1 ms); host late blocks $($s.late_blocks)"
+        } else {
+            Check ($s.process_over_1ms -eq 0) "$Take no process() call over 1 ms (max $([math]::Round($s.process_max_us,1)) us); host late blocks $($s.late_blocks)"
+        }
         Check ($s.clip_complete -eq 1) "$Take clip played to the end"
         Check ($s.final_state -eq '53425354010010000100000000000000') "$Take plug-in state route A, bypass off"
     }
     $wav = Join-Path $outDir "t11-$Take.wav"
     if (Test-Path $wav) {
-        $chk = & python -I (Join-Path $repo 'verification\audio_check.py') check $wav 2>&1
+        $chk = & python -I (Join-Path $repo 'verification\audio_check.py') check (ConvertTo-Check48k $wav) 2>&1
         $chk | Set-Content (Join-Path $outDir "audio_check-$Take.json")
         $chk | ForEach-Object { Write-Host "  $_" }
         Check ($LASTEXITCODE -eq 0) "$Take recording passes audio_check.py"

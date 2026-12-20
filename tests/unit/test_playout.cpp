@@ -201,3 +201,14 @@ SB_TEST(grid_rapid_reactivation_never_repeats_a_timestamp) {
     h.anchor(9'000'000'000);  // long pause: anchor at now
     SB_CHECK_EQ(h.stamp_ns(), 9'000'000'000ull);
 }
+
+// Decision R5: the OBS mix may run at 44.1 or 48 kHz stereo; the receiver still submits 48 kHz.
+SB_TEST(host_mix_rate_gate) {
+    SB_CHECK(rx::host_mix_supported(48000, 2));
+    SB_CHECK(rx::host_mix_supported(44100, 2));
+    SB_CHECK(!rx::host_mix_supported(96000, 2));
+    SB_CHECK(!rx::host_mix_supported(32000, 2));
+    SB_CHECK(!rx::host_mix_supported(0, 2));
+    SB_CHECK(!rx::host_mix_supported(48000, 1));
+    SB_CHECK(!rx::host_mix_supported(44100, 6));
+}

@@ -381,13 +381,20 @@ try {
             Check ($s.span_starts -eq 2 -and $s.grid_jumps -eq 0) "two spans on one continuous grid (starts=$($s.span_starts) jumps=$($s.grid_jumps))"
         }
         'm3a-format' {
-            $p = Start-Tool sb-publish pub ((Common) + '--signal', 'counter', '--seconds', '5')
+            # Decision R5: a 44.1 kHz host mix is accepted (libobs resamples the 48 kHz packets);
+            # an unsupported mix rate (32 kHz) still shows FORMAT and never attaches.
+            $p = Start-Tool sb-publish pub ((Common) + '--signal', 'counter', '--seconds', '9')
             $null = Wait-Event $p 'ready' 10
-            $r = Start-Tool sb-receive rx ((Common) + '--seconds', '3', '--host-rate', '44100')
+            $r = Start-Tool sb-receive rx ((Common) + '--seconds', '3', '--host-rate', '32000')
+            $null = Wait-Exit $r 10
+            $s = Get-Summary $r
+            Check ($s.final_status -eq 'FORMAT') "32 kHz host: status FORMAT (got $($s.final_status))"
+            Check ($s.attaches -eq 0 -and $s.blocks -eq 0) "32 kHz host: no attachment and no submission while unsupported (attaches=$($s.attaches) blocks=$($s.blocks))"
+            $r = Start-Tool sb-receive rx44 ((Common) + '--seconds', '3', '--host-rate', '44100')
             $null = Wait-Exit $r 10; $null = Wait-Exit $p 10
             $s = Get-Summary $r
-            Check ($s.final_status -eq 'FORMAT') "status FORMAT (got $($s.final_status))"
-            Check ($s.attaches -eq 0 -and $s.blocks -eq 0) "no attachment and no submission while unsupported (attaches=$($s.attaches) blocks=$($s.blocks))"
+            Assert-CleanReceiver $s
+            Check ($s.final_status -eq 'LIVE' -and $s.attaches -eq 1 -and $s.blocks -gt 0) "44.1 kHz host: LIVE with 48 kHz submissions (status $($s.final_status), attaches=$($s.attaches) blocks=$($s.blocks))"
         }
         'm3a-busy' {
             $p = Start-Tool sb-publish pub ((Common) + '--signal', 'counter', '--seconds', '7')

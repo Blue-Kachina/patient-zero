@@ -20,6 +20,7 @@
 param(
     [string]$HostRoot = 'out\hosts\obs-33.0.3',
     [string]$BinDir = 'out\ipc\tools\ipc\RelWithDebInfo',
+    [ValidateSet(44100, 48000)][int]$MixRate = 48000,   # OBS Settings > Audio > Sample Rate (R5)
     [int]$TimeoutSeconds = 420
 )
 $ErrorActionPreference = 'Stop'
@@ -31,7 +32,7 @@ if ($HostRoot -like "$env:ProgramFiles*" -or $HostRoot -like "$env:APPDATA*") { 
 if (-not (Test-Path (Join-Path $HostRoot 'portable_mode.txt'))) { throw "$HostRoot is not a portable OBS" }
 $hostName = Split-Path $HostRoot -Leaf
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$outDir = Join-Path $repo "out\m3a\trial-$hostName-$stamp"
+$outDir = Join-Path $repo "out\m3a\trial-$hostName$(if ($MixRate -ne 48000) { "-mix$MixRate" })-$stamp"
 New-Item -ItemType Directory -Force $outDir | Out-Null
 
 # ---- route A must be free ----------------------------------------------------------------
@@ -98,6 +99,25 @@ $userIni = Join-Path $cfg 'user.ini'
 $ini = Get-Content $userIni -Raw
 $ini = $ini -replace '(?m)^SceneCollection=.*$', 'SceneCollection=SBM3a' -replace '(?m)^SceneCollectionFile=.*$', 'SceneCollectionFile=SBM3a.json'
 Set-Content $userIni $ini -Encoding utf8BOM -NoNewline
+
+# ---- OBS mix rate (decision R5: 44.1 or 48 kHz) -----------------------------------------------
+$profileIni = Join-Path $cfg 'basic\profiles\Untitled\basic.ini'
+$pini = Get-Content $profileIni -Raw
+if ($pini -notmatch '(?m)^SampleRate=') { throw "no SampleRate in $profileIni" }
+$pini = $pini -replace '(?m)^SampleRate=.*$', "SampleRate=$MixRate" -replace '(?m)^ChannelSetup=.*$', 'ChannelSetup=Stereo'
+Set-Content $profileIni $pini -Encoding utf8BOM -NoNewline
+$env:SB_DRV_MIX_HZ = "$MixRate"
+
+# audio_check.py (the reference oracle) reads stereo PCM16 at 48 kHz only. A recording made with a
+# 44.1 kHz OBS mix is converted first with the pinned obs-deps ffmpeg; the oracle is unchanged.
+function ConvertTo-Check48k([string]$Wav) {
+    if ($MixRate -eq 48000) { return $Wav }
+    $ff = (Resolve-Path (Join-Path $repo 'adapters\obs\.deps\obs-deps-*-x64\bin\ffmpeg.exe') | Select-Object -First 1).Path
+    $out = [IO.Path]::ChangeExtension($Wav, '.48k.wav')
+    & $ff -hide_banner -loglevel error -y -i $Wav -ar 48000 -ac 2 -c:a pcm_s16le $out
+    if ($LASTEXITCODE) { throw "ffmpeg conversion of $Wav failed" }
+    return $out
+}
 
 # ---- run --------------------------------------------------------------------------------
 $bin = Join-Path $root 'bin\64bit'
@@ -177,7 +197,7 @@ if ($crash) { $fail.Add("crash report written: $($crash.Name -join ', ')") }
 
 $wav = Join-Path $outDir 't08-track1.wav'
 if (Test-Path $wav) {
-    $chk = & python -I (Join-Path $repo 'verification\audio_check.py') check $wav 2>&1
+    $chk = & python -I (Join-Path $repo 'verification\audio_check.py') check (ConvertTo-Check48k $wav) 2>&1
     $chk | Set-Content (Join-Path $outDir 'audio_check.json')
     $chk | ForEach-Object { Write-Host "  $_" }
     if ($LASTEXITCODE) { $fail.Add('audio_check failed') }

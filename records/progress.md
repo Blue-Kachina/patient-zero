@@ -772,6 +772,51 @@ Evidence: `out/m7/` and `out/release/` (not in Git; MKV recordings are about 5.3
 
 **Next.** Operator: follow `records/m7-operator-runbook.md` with the staged package. Engineering: if a re-anchor appears again with the stall probe quiet, reproduce it with `Invoke-T20Soak.ps1` and add a fault-injection test. Re-run the ipc suite several times after an OBS trial to try to reproduce the intermittent failure.
 
+### Session 15 · 20 December 2026 · OBS at 44.1 kHz (R5); IDE check; first push
+
+**Intended outcome.** Confirm the checkout after the owner opened it in an IDE. Push to the new remote. Let the OBS source work when OBS runs at 44.1 kHz, the owner's usual setting; until now it showed FORMAT and stayed silent.
+
+#### Changes
+
+- **Decision [R5](../docs/01-product.md#decision-log--revisions)**, recorded before the change. The receiver keeps its 48 kHz grid (D5) and keeps submitting 48 kHz stereo. The FORMAT gate now accepts a 44 100 or 48 000 Hz stereo OBS mix, and libobs resamples per source.
+- `core/include/sb/playout.hpp`: `rx::host_mix_supported(hz, channels)`. `platform/win/src/receiver.cpp`: the gate uses it. The FORMAT text reads "Set OBS to 44.1 or 48 kHz stereo"; the diagnostics show "OBS mix … kHz".
+- Tests: `test_playout` `host_mix_rate_gate`. The ipc scenario `m3a-format` now covers both cases: 32 kHz stays FORMAT with no attach, and 44.1 kHz goes LIVE with an exact counter.
+- Tooling:
+  - `driver-main.c`: tone analysis, silence and continuity checks use the OBS mix rate (`SB_DRV_MIX_HZ` sets the expected rate).
+  - `Invoke-ObsM3aTrial.ps1` and `Invoke-M4Trial.ps1`: `-MixRate 44100|48000`, written to the isolated profile's `basic.ini`.
+  - Recordings made at 44.1 kHz are converted to 48 kHz with the pinned obs-deps `ffmpeg.exe` before `audio_check.py` (the oracle is unchanged and reads 48 kHz only).
+  - The M4 sender check now gates on busy time (thread cycles), as T20 does since Session 14.
+- `tests/win/test_receiver_log.cpp`: waits for each route flip to be seen instead of a fixed 3 ms sleep. With the IDE open the system timer ran at 1 ms, so the test failed every time (flips outran the 10 ms tick); it passed before only because sleeps lasted 15.6 ms. This is a test fix, not a product change.
+- Docs: 01 (R5), 05 (format rule and status text), 10, release INSTALL and RELEASE-NOTES. `.gitignore`: `.idea` (added by the IDE).
+
+#### Commands run (repo root) and outcomes
+
+| Command | Exit | Result |
+|---|---|---|
+| `git status` after the IDE opened the project | 0 | Only `.gitignore` changed (`.idea`); `cmake-build-debug/` and `.idea/` are ignored |
+| `pwsh tools/scripts/Test-Dependencies.ps1` | 0 | All checks passed |
+| `ctest --preset core-win-x64` | 8 | 19/20: `test_receiver_log` (timer resolution, see above); consistent across 10 repeats |
+| same after the test fix and R5 | 0 | 20/20, including `host_mix_rate_gate`; the log test passed 5/5 on repeat |
+| `git push -u origin main`, `git push -u origin m7-qualification` | 0 | First push; a scan of tracked files found no machine paths or personal data |
+| `Invoke-IpcScenario.ps1 -Scenario m3a-format` | 0 | PASS: 32 kHz FORMAT and no attach; 44.1 kHz LIVE with the counter exact and every block 480 frames |
+| `ctest --test-dir out/ipc -C RelWithDebInfo -LE long` | 0 | 55/55 |
+| `Invoke-ObsM3aTrial.ps1 -MixRate 44100` (33.0.3, 33.1.0-beta1) | 0, 0 | PASS. Mix is 44 100 Hz. Senders at 48, 44.1 and 96 kHz: levels within 0.001 dB, other tone −106 dBc, no zero runs. The OBS recording (44.1 kHz WAV) passes `audio_check.py` after conversion (12/12, max spacing error 1 ms) |
+| `Invoke-M4Trial.ps1 -MixRate 44100` (33.0.3), first run | 1 | Only the old wall-clock gate: one `process()` call at 4.5 ms (pre-emption) |
+| same after the busy-time gate and an `out/send` rebuild | 0 | PASS. Busy max 27 µs; recordings pass |
+| `Invoke-M4Trial.ps1 -MixRate 44100` (33.1.0-beta1), first run | 1 | Take 1 failed `audio_check.py`: markers ran 5 ms short over 11 s (the controller was at +500 ppm). A LIVE→PRIME→LIVE re-prime (gaps 0) came 5 s after the beta's launch-time VST3 scan (43 plug-ins, 10.4 s) and overlapped the driver's settle window; `submit_max` was 38.9 ms. Take 2 passed |
+| same, two more runs at 44.1 kHz and one at 48 kHz (beta) | 0 ×3 | PASS. All six takes pass `audio_check.py` with max spacing error 0–1 ms; no re-prime |
+| `Invoke-ObsM3aTrial.ps1`, `Invoke-M4Trial.ps1` at 48 kHz (33.0.3) | 0, 0 | PASS (no regression) |
+
+Evidence: `out/m3a/trial-*-mix44100-*`, `out/m4/trial-*-mix44100-*` (not in Git).
+
+#### Not covered
+
+- A 44.1 kHz OBS in a long soak (T20 ran with a 48 kHz mix) and with Cubase. The owner's own Cubase → OBS session ran before R5 with OBS switched to 48 kHz.
+- Quality of the second conversion in libobs (FFmpeg swresample) was not measured beyond tone levels, leakage and marker timing.
+- The beta re-prime during its VST3 scan: seen once in 8 takes and attributed to launch load, not reproduced. The scan reads the user's real VST3 folders (read-only) and fails to write its cache in the isolated profile.
+
+**Next.** Owner: install the new `patient-zero-obs.dll` (built in `adapters/obs/build_x64/RelWithDebInfo`), set OBS back to 44.1 kHz, and check the source goes LIVE with Cubase. Engineering: a 15-minute `Invoke-T20Soak.ps1` with a 44.1 kHz mix once the soak script gains `-MixRate`.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome
