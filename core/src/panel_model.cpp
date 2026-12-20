@@ -34,13 +34,12 @@ std::string format(const char* fmt, ...) {
     return b;
 }
 
-void receiver(const PanelInput& in, PanelView& v) {
+void receiver(const SourceInput& in, RowView& v) {
     const bool assigned = in.route >= 1 && in.route <= 8;
     const char* name = vector_name(in.route);
     v.selected = assigned ? in.route : 0;
-    v.grid_enabled = in.status != Status::none;
-    v.big = assigned && in.status != Status::none ? name : kDash;
-    v.big_tone = Tone::ink;
+    v.letter = assigned ? name : kDash;
+    v.letter_tone = Tone::ink;
     auto set = [&v](const char* label, Tone tone, bool pulse, std::string msg) {
         v.status_label = label;
         v.status_tone = tone;
@@ -49,30 +48,28 @@ void receiver(const PanelInput& in, PanelView& v) {
     };
     switch (in.status) {
         case Status::none:
-            set("NO SOURCE", Tone::mute, false, "Add a Patient Zero audio source to a scene.");
-            v.big_tone = Tone::mute;
-            break;
         case Status::inactive:
             set("INACTIVE", Tone::mute, false, "This source isn\u2019t in any scene that\u2019s showing.");
-            v.big_tone = Tone::mute;
+            v.letter_tone = Tone::mute;
             break;
         case Status::off:
             set("OFF", Tone::mute, false, "Choose the vector your Cubase track sends on.");
-            v.big = kDash;
-            v.big_tone = Tone::mute;
+            v.letter = kDash;
+            v.letter_tone = Tone::mute;
             break;
         case Status::wait: set("WAITING", Tone::ink, true, format("Waiting for a sender on %s.", name)); break;
         case Status::busy:
             set("VECTOR IN USE", Tone::red, false,
                 format("%s is already captured by another source. Use that source, or pick another vector.", name));
-            v.big_tone = Tone::mute;
-            v.big_struck = true;
+            v.letter_tone = Tone::mute;
+            v.struck = true;
             v.tag = "IN USE";
             break;
         case Status::prime: set("CONNECTING", Tone::ink, true, format("Connected to %s. Filling the buffer.", name)); break;
         case Status::live:
             set("HEARING", Tone::red, true, format("Capturing vector %s from Cubase.", name));
-            v.big_tone = Tone::red;
+            v.letter_tone = Tone::red;
+            v.hearing = true;
             v.stats = format("%.1f KHZ STEREO%s%u MS BUFFERED%s%+.0f PPM%s%llu GAPS", in.input_rate / 1000.0, kDot,
                              in.buffered_frames / 48u, kDot, in.correction_ppm, kDot,
                              static_cast<unsigned long long>(in.gaps));
@@ -107,23 +104,44 @@ void receiver(const PanelInput& in, PanelView& v) {
     }
 }
 
-void follow(const PanelInput& in, PanelView& v) {
-    if (in.status == Status::none) return;  // nothing to follow; strip stays empty
+bool following(const GlobalInput& in) { return in.companion_present && in.settings_supported && in.follow_on; }
+
+}  // namespace
+
+RowView make_row(const SourceInput& in) {
+    RowView v;
+    receiver(in, v);
+    v.followed = in.controller;
+    return v;
+}
+
+SettingsView make_settings(const GlobalInput& in) {
+    SettingsView v;
     if (!in.companion_present) {
-        v.switch_on = false;
-        v.switch_enabled = false;
-        v.hint = "INSTALL PATIENT ZERO FOLLOW TO USE THIS";
-        return;
+        v.help = "Install Patient Zero Follow to use this.";
+        return v;
     }
-    v.switch_enabled = true;
-    v.switch_on = in.follow_on;
-    v.split_visible = in.split_supported;
-    v.split_on = in.split_supported && in.split_on;
-    v.split_enabled = in.split_supported && in.follow_on;
-    if (v.split_enabled && v.split_on && !in.obs_split_ready) {
-        v.split_note = "OBS WON\u2019T SPLIT \u00B7 SETTINGS \u203A OUTPUT \u203A RECORDING: ADVANCED, SPLIT ONLY MANUALLY";
-        v.split_note_tone = Tone::amber;
+    if (!in.settings_supported) {
+        v.help = "Update Patient Zero Follow to use this.";
+        v.help_tone = Tone::amber;
+        return v;
     }
+    v.follow_enabled = true;
+    v.follow_on = in.follow_on;
+    v.split_on = in.split_on;
+    v.split_enabled = in.follow_on;
+    v.gear_dot = in.follow_on;
+    if (in.obs_split_ready) {
+        v.help = "OBS is set up to split files manually.";
+    } else {
+        v.help = "Needs OBS Settings \u203A Output \u203A Recording: Advanced, split only manually.";
+        if (in.follow_on && in.split_on) v.help_tone = Tone::amber;
+    }
+    return v;
+}
+
+FooterView make_footer(const GlobalInput& in) {
+    FooterView v;
     switch (in.transport) {
         case 2: v.cubase = "PLAYING"; v.cubase_tone = Tone::ink; break;
         case 1: v.cubase = "STOPPED"; v.cubase_tone = Tone::ink; break;
@@ -134,20 +152,25 @@ void follow(const PanelInput& in, PanelView& v) {
         v.rec_tone = tone;
         v.rec_pulse = pulse;
     };
-    if (!in.follow_on) {
+    if (in.companion_present && !in.settings_supported) {
+        v.cubase_tone = in.transport == 0 ? Tone::mute : Tone::ink;
+        rec("UPDATE PATIENT ZERO FOLLOW", Tone::amber);
+        return v;
+    }
+    if (!following(in)) {
         v.cubase_tone = in.transport == 0 ? Tone::mute : Tone::ink;
         rec("NOT FOLLOWING", Tone::mute);
-        return;
+        return v;
     }
     if (!in.companion_state) {
-        // Companion from before M9: it follows, but cannot tell whose take is running.
+        // Cannot happen with an R9 companion (it has both procs); kept for a partial answer.
         if (in.recording) rec("REC", Tone::ink);
         else rec("READY \u00B7 STARTS ON PLAY", Tone::ink);
-        return;
+        return v;
     }
     if (in.conflict) {
-        rec("TWO SOURCES FOLLOW \u00B7 NONE ACTS", Tone::amber);
-        return;
+        rec("SOURCES DISAGREE \u00B7 NONE ACTS", Tone::amber);
+        return v;
     }
     // A recording that runs while our start is still pending is our take: OBS reports it one
     // companion tick before the companion marks it owned (trial M9 on 33.1.0-beta1).
@@ -163,24 +186,43 @@ void follow(const PanelInput& in, PanelView& v) {
             rec("REC \u00B7 STARTED BY PATIENT ZERO", Tone::red, true);
             if (in.transport == 2) v.cubase_tone = Tone::red;
         }
-        return;
+        return v;
     }
     if (in.recording) {
         rec("REC \u00B7 YOURS, LEFT RUNNING", Tone::ink);
-        return;
+        return v;
     }
     if (in.start_pending) {
         rec("REC \u00B7 STARTING", Tone::red, true);
-        return;
+        return v;
     }
     if (in.blocked) {
         rec("WAITING FOR STOP", Tone::ink);
-        return;
+        return v;
     }
     rec("READY \u00B7 STARTS ON PLAY", Tone::ink);
+    return v;
 }
 
-}  // namespace
+ListView make_list(const std::vector<SourceInput>& sources, const GlobalInput& in) {
+    ListView v;
+    const bool follow = following(in);
+    std::size_t hearing = 0;
+    v.rows.reserve(sources.size());
+    for (const SourceInput& s : sources) {
+        RowView r = make_row(s);
+        r.followed = r.followed && follow;
+        if (r.hearing) ++hearing;
+        v.rows.push_back(std::move(r));
+    }
+    v.count = format("SOURCES%s%zu", kDot, sources.size());
+    v.hearing = format("%zu HEARING", hearing);
+    if (sources.empty()) v.empty = "Add a Patient Zero audio source to a scene to capture a Cubase track.";
+    v.settings = make_settings(in);
+    v.footer = make_footer(in);
+    return v;
+}
+
 
 Status parse_status(const char* code) noexcept {
     if (!code) return Status::unknown;
@@ -193,13 +235,6 @@ Status parse_status(const char* code) noexcept {
 const char* vector_name(std::uint32_t route) noexcept {
     static const char* names[] = {"Off", "A", "B", "C", "D", "E", "F", "G", "H"};
     return route <= 8 ? names[route] : names[0];
-}
-
-PanelView make_view(const PanelInput& in) {
-    PanelView v;
-    receiver(in, v);
-    follow(in, v);
-    return v;
 }
 
 }  // namespace sb::panel

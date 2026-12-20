@@ -1,19 +1,23 @@
 # SPDX-License-Identifier: MIT
 <#
 .SYNOPSIS
-  M9 panel trial (docs/13 steps 2-5) in an ISOLATED portable OBS.
+  M9/M10 dock trial (docs/13 steps 2-5; docs/14 and docs/15 for the R9 list) in an ISOLATED
+  portable OBS.
 .DESCRIPTION
   1. Copies the extracted portable host (-HostRoot) to out/m9/host-<name>, without its logs, and
      stages patient-zero-obs, patient-zero-follow and patient-zero-panel from
      adapters/obs/build_x64/RelWithDebInfo. Writes a scene collection "SBM9" with one
-     "Patient Zero" source set to Off (route 0, follow_transport false), and points the profile's
-     recording path at this trial's output folder.
+     "Patient Zero" source set to Off (route 0), removes any [PatientZero] section from the copied
+     user.ini (so follow starts off), and points the profile's recording path at this trial's
+     output folder.
   2. Starts sb-publish on route C (48 kHz) with a scripted transport, then launches
-     obs64.exe --portable --multi with SB_PANEL_TRIAL=1. The panel shows its dock, clicks C after
-     5 s and the follow switch after 8 s, and logs each view change.
+     obs64.exe --portable --multi with SB_PANEL_TRIAL=<folder>. The dock shows itself, opens the
+     first row and clicks C after 5 s, clicks the follow switch in the gear popover after 8 s,
+     and logs each view change (and saves a PNG of it).
   3. Closes OBS gracefully once the transport has stopped and the companion's stop hold has run,
-     then checks: module load lines and runtime Qt; the panel's view sequence; route 3 and
-     follow_transport true saved in the collection; exactly one recording in the output folder;
+     then checks: module load lines and runtime Qt; the dock's view sequence; route 3 saved in the
+     collection; [PatientZero] FollowTransport=true saved in user.ini (R9); the row marked as
+     followed; exactly one recording in the output folder;
      panel and companion unload lines; no crash report.
   Never touches C:\Program Files\obs-studio, %APPDATA%\obs-studio or %ProgramData%. Route C must
   be free (checked with sb-inspect).
@@ -71,6 +75,7 @@ $collection | ConvertTo-Json -Depth 20 | Set-Content $collectionFile -Encoding u
 $userIni = Join-Path $cfg 'user.ini'
 $ini = Get-Content $userIni -Raw
 $ini = $ini -replace '(?m)^SceneCollection=.*$', 'SceneCollection=SBM9' -replace '(?m)^SceneCollectionFile=.*$', 'SceneCollectionFile=SBM9.json'
+$ini = $ini -replace '(?ms)^\[PatientZero\]\r?\n(?:[^\[].*?\r?\n)*', ''  # R9: follow starts off
 Set-Content $userIni $ini -Encoding utf8BOM -NoNewline
 $profileIni = Join-Path $cfg 'basic\profiles\Untitled\basic.ini'
 $pini = Get-Content $profileIni -Raw
@@ -146,7 +151,11 @@ Check 'no restart view after hold' ($hold -ge 0 -and $after.Count -eq 0) "$($aft
 $saved = Get-Content $collectionFile -Raw | ConvertFrom-Json
 $src = $saved.sources | Where-Object { $_.id -eq 'patient_zero_audio_v1' } | Select-Object -First 1
 Check 'route C saved' ($src.settings.route -eq 3) "route=$($src.settings.route)"
-Check 'follow saved' ($src.settings.follow_transport -eq $true) "follow_transport=$($src.settings.follow_transport)"
+$uini = Get-Content $userIni -Raw
+$followSaved = $uini -match '(?ms)^\[PatientZero\][^\[]*^FollowTransport=true'
+Check 'follow saved in user.ini (R9)' $followSaved $(if (-not $followSaved) { 'no [PatientZero] FollowTransport=true' })
+Check 'no per-source follow key written' ($null -eq $src.settings.follow_transport) "follow_transport=$($src.settings.follow_transport)"
+Check 'row marked as followed' (Seen 'rows=\[Patient Zero:C:HEARING:followed\]')
 $recs = @(Get-ChildItem $recDir -File -ErrorAction SilentlyContinue)
 Check 'one recording' ($recs.Count -eq 1) "$($recs.Count) file(s)"
 Check 'panel unloaded' ([bool]($text | Select-String '\[patient-zero-panel\] unloaded' -Quiet))

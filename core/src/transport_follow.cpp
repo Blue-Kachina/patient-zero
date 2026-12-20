@@ -27,7 +27,7 @@ const char* to_string(Reason r) noexcept {
         case Reason::stop_timed_out: return "OBS did not stop recording; will retry";
         case Reason::manual_stop: return "recording stopped outside follow; waiting for Cubase to stop";
         case Reason::released: return "following off; the running recording is left alone";
-        case Reason::conflict: return "two or more sources follow the transport; doing nothing";
+        case Reason::conflict: return "Patient Zero sources in Program disagree about the transport; doing nothing";
         case Reason::split_replay: return "new file requested (Cubase played again)";
         case Reason::split_refused:
             return "OBS did not split the file; turn on manual file splitting in Settings > Output > Recording";
@@ -173,6 +173,11 @@ Decision TransportFollow::tick(const FollowInput& in) noexcept {
     }
 
     const TransportSnapshot& t = in.snapshot;
+    // R9: a new controlling source has its own transition count. Take it as the baseline and do
+    // not read a count difference across two senders as a play edge.
+    const bool rebased = in.controller_epoch != epoch_;
+    epoch_ = in.controller_epoch;
+    if (rebased) last_count_ = t.count;
     switch (t.state) {
         case Transport::unknown: {
             in_stop_hold_ = false;
@@ -215,7 +220,7 @@ Decision TransportFollow::tick(const FollowInput& in) noexcept {
             in_unknown_hold_ = false;
             hold_logged_ = false;
             // stop -> play -> stop between two ticks advances the count by two or more.
-            const bool edge = last_state_ == Transport::stopped && t.count >= last_count_ + 2;
+            const bool edge = !rebased && last_state_ == Transport::stopped && t.count >= last_count_ + 2;
             last_state_ = Transport::stopped;
             last_count_ = t.count;
             if (recording_ && owned_) paused_ = true;
@@ -240,6 +245,60 @@ Decision TransportFollow::tick(const FollowInput& in) noexcept {
         }
     }
     return d;
+}
+
+// ---- controller choice (R9) -----------------------------------------------------------------
+
+Choice ControllerChooser::choose(bool follow_on, const Candidate* list, std::size_t n,
+                                 std::uint64_t now_ns) noexcept {
+    Choice c{};
+    if (!follow_on) {
+        set_key(0);
+        disagreeing_ = false;
+        c.epoch = epoch_;
+        return c;  // Control::none
+    }
+    c.control = Control::one;
+    const Candidate* current = nullptr;
+    const Candidate* first_known = nullptr;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (list[i].key == 0) continue;
+        if (list[i].key == key_) current = &list[i];
+        if (!first_known && list[i].snapshot.state != Transport::unknown) first_known = &list[i];
+    }
+    const Candidate* pick = nullptr;
+    if (current && current->snapshot.state != Transport::unknown) {
+        pick = current;                       // (1) keep a known controller
+    } else if (first_known) {
+        pick = first_known;                   // (2) first known candidate
+    } else if (current) {
+        pick = current;                       // (3) none known: keep the current one
+    } else {
+        for (std::size_t i = 0; i < n && !pick; ++i)
+            if (list[i].key != 0) pick = &list[i];  // (3) or take the first
+    }
+    set_key(pick ? pick->key : 0);            // (4) no candidate: snapshot stays unknown
+    c.key = key_;
+    c.epoch = epoch_;
+    if (pick) c.snapshot = pick->snapshot;
+
+    // (5) disagreement between known candidates
+    bool disagree = false;
+    if (pick && pick->snapshot.state != Transport::unknown) {
+        for (std::size_t i = 0; i < n; ++i) {
+            const Transport s = list[i].snapshot.state;
+            if (list[i].key != 0 && s != Transport::unknown && s != pick->snapshot.state) disagree = true;
+        }
+    }
+    if (!disagree) {
+        disagreeing_ = false;
+    } else if (!disagreeing_) {
+        disagreeing_ = true;
+        disagree_since_ = now_ns;
+    } else if (now_ns - disagree_since_ > disagree_ns_) {
+        c.control = Control::conflict;
+    }
+    return c;
 }
 
 }  // namespace sb::follow

@@ -93,6 +93,14 @@ Only after M7, unless the owner overrides. [R6](01-product.md#decision-log--revi
 
 **Status (Session 23).** Steps 0–6 built. The core model has 20 unit cases. The isolated trial (`Invoke-M9PanelTrial.ps1`) passed 18/18 on portable OBS 33.0.3 and 33.1.0-beta1. Setup tests pass in both shells, including the new case 15. `patient-zero-obs.dll` still imports neither Qt nor the frontend API, and staging now fails if it ever does. Open: the owner's trial (step 7: theme, HiDPI, docking, two sources, close with the panel open), bundled fonts and the pulsing dot.
 
+## M10 · OBS-wide recording settings and the dock list
+
+[R9](01-product.md#decision-log--revisions) was accepted on 2026-12-20. Build [15 · Master plan](15-r9-master-plan.md): Phase A (core controller choice and count rebase, companion settings and procs, source cleanup, installer), then Phase B ([14 · Dock list](14-obs-dock-list.md)).
+
+**Exit** As in [15 · Order and checks](15-r9-master-plan.md#order-and-checks).
+
+**Status (Session 27).** Phases A and B built in the working tree. Core 22/22 (39 follow cases, 27 dock-model cases), OBS build clean, setup tests pass in both shells. Open: commit and staging, the OBS window trials (owner constraint) and the owner trial.
+
 ## Suggested subsequent session prompt
 
 > Read CLAUDE.md and the latest progress record. Implement the next unblocked milestone in docs/08-delivery.md. Run its tests and preserve the results. Treat the reference scripts as independent oracles. Stop at the milestone boundary with a brief list of what worked, what remains unverified and how to reproduce it.

@@ -5,8 +5,8 @@
 .DESCRIPTION
   1. Copies the extracted portable host (-HostRoot) to out/m8/host-<name>, without its logs, and
      stages patient-zero-obs and patient-zero-follow from adapters/obs/build_x64/RelWithDebInfo.
-     Writes a scene collection "SBM8" with one "Patient Zero" source on route C with
-     follow_transport and follow_split on. Puts the profile in Advanced output mode, MKV, into
+     Writes a scene collection "SBM8" with one "Patient Zero" source on route C, and turns follow
+     and split on OBS-wide in user.ini ([PatientZero], decision R9). Puts the profile in Advanced output mode, MKV, into
      this trial's folder, with manual file splitting on (off with -NoObsSplit) and x264 keyframes
      every second.
   2. Starts sb-publish on route C with the transport
@@ -61,7 +61,7 @@ $collection = [ordered]@{
                 items = @([ordered]@{ name = 'Patient Zero'; source_uuid = $srcUuid; visible = $true; locked = $false; id = 1 }) }
             mixers = 0; enabled = $true; muted = $false },
         [ordered]@{ name = 'Patient Zero'; uuid = $srcUuid; id = 'patient_zero_audio_v1'; versioned_id = 'patient_zero_audio_v1'
-            settings = [ordered]@{ route = 3; follow_transport = $true; follow_split = $true }
+            settings = [ordered]@{ route = 3 }
             mixers = 255; volume = 1.0; balance = 0.5; enabled = $true; muted = $false; monitoring_type = 0 })
     groups = @(); scene_order = @([ordered]@{ name = 'Scene' })
     current_scene = 'Scene'; current_program_scene = 'Scene'; current_transition = 'Fade'; transition_duration = 300
@@ -72,6 +72,9 @@ $collection | ConvertTo-Json -Depth 20 | Set-Content $collectionFile -Encoding u
 $userIni = Join-Path $cfg 'user.ini'
 $ini = Get-Content $userIni -Raw
 $ini = $ini -replace '(?m)^SceneCollection=.*$', 'SceneCollection=SBM8' -replace '(?m)^SceneCollectionFile=.*$', 'SceneCollectionFile=SBM8.json'
+# R9 (docs/15): follow and split are OBS-wide settings of the companion, in the user config.
+$ini = $ini -replace '(?ms)^\[PatientZero\]\r?\n(?:[^\[].*?\r?\n)*', ''
+$ini = $ini.TrimEnd() + "`r`n`r`n[PatientZero]`r`nFollowTransport=true`r`nFollowSplit=true`r`n"
 Set-Content $userIni $ini -Encoding utf8BOM -NoNewline
 
 # Profile: Advanced output, MKV into the trial folder, manual splitting, 1 s keyframes.
@@ -166,6 +169,7 @@ $checks = [System.Collections.Generic.List[object]]::new()
 function Check([string]$Name, [bool]$Ok, [string]$Detail = '') { $script:checks.Add([pscustomobject]@{ Check = $Name; Result = $(if ($Ok) { 'PASS' } else { 'FAIL' }); Detail = $Detail }) }
 function Count([string]$Pattern) { @($text | Select-String -Pattern $Pattern).Count }
 Check 'follow loaded' ((Count '\[patient-zero-follow\] loaded') -eq 1)
+Check 'follow and split read from user.ini (R9)' ((Count '\[patient-zero-follow\] loaded.*follow=on split=on') -eq 1)
 Check 'one Recording Start' ((Count '==== Recording Start') -eq 1) "$(Count '==== Recording Start')"
 Check 'one Recording Stop' ((Count '==== Recording Stop') -eq 1) "$(Count '==== Recording Stop')"
 Check 'stop after the hold' ((Count 'follow: stop requested \(Cubase stopped for the hold time\)') -eq 1)

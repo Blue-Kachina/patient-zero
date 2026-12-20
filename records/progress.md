@@ -1089,6 +1089,38 @@ The owner asked for the R8 option in the OBS dock and proper user instructions f
 
 **Not run.** `Invoke-M9PanelTrial.ps1` and `Invoke-M8SplitTrial.ps1` open OBS windows (owner's constraint). The new switch's painting and the warning line have not been seen in OBS.
 
+### Session 27 · 20 December 2026 · R9 / M10: OBS-wide recording settings and the dock list
+
+The owner accepted R9 (master plan [15](../docs/15-r9-master-plan.md), dock plan [14](../docs/14-obs-dock-list.md)) and asked for it to be built, with no migration of the old per-source settings. The owner's constraint from Session 26 still applies: no OBS window trials. Working tree only: nothing committed, staged or installed (not asked).
+
+**Changes.**
+- Decision log: R9 row ([01](../docs/01-product.md)); milestone M10 ([08](../docs/08-delivery.md)).
+- Core `sb::follow`: `ControllerChooser` (keep a known controller; else the first known candidate; else keep the current one or take the first; two known candidates disagreeing for more than 1 s fail closed) and `FollowInput::controller_epoch`, on which `TransportFollow` takes the new sender's transition count as its baseline instead of reading a count jump as a short take. The conflict log text now says the sources disagree. 10 new `test_transport_follow` cases (39 in all).
+- Companion: follow and split live in OBS's user config (`[PatientZero] FollowTransport`, `FollowSplit`, default off), read at load and logged on the load line. New global procs `patient_zero_follow_settings_get` and `_set` (the set proc saves the config and logs `follow settings: …`). The state proc adds `out string controller`. The tick reads the Patient Zero sources in Program, sorts them by name and asks the chooser.
+- Source: the two checkboxes, their atomics and defaults, and the `follow`/`split` outputs of `patient_zero_transport` are gone. When the companion is loaded, the properties show one line pointing to the dock. The locale replaces the four follow strings with `FollowInDock`. The key names are reserved in `patient-zero-source.hpp`.
+- Installer: `-Follow` also installs the dock. Setup case 14 checks it, in the default and the portable layout.
+- `sb::panel`: `SourceInput`/`RowView`/`make_row`, `GlobalInput`/`SettingsView`/`make_settings`, `FooterView`/`make_footer` and `ListView`/`make_list` replace `PanelInput`/`PanelView`/`make_view`. `test_panel_model`: 27 cases; the M9 words are unchanged except the conflict line ("SOURCES DISAGREE · NONE ACTS").
+- Dock (Ledger): header with a 44 px gear (red dot while following) and a `Qt::Popup` popover (heading, the two switches, a help line), the count line, a scrolling list of `SourceRow`s reconciled by UUID (64 px painted header: letter box, elided name, status, chevron, "· FOLLOWED"; open body: message, nine vector buttons that wrap to two rows below 360 px, stats), and the CUBASE/OBS footer. One open row at a time; the first source in Program opens once. The trial hook keeps M9's `trial view:` fields and adds `help=` and `rows=[…]`.
+- Trial scripts (not run): `Invoke-M9PanelTrial.ps1` clears `[PatientZero]` from the copied user.ini, checks `FollowTransport=true` there, that no per-source key is written, and that the row is marked followed. `Invoke-M8SplitTrial.ps1` writes `[PatientZero]` with both on and checks that the companion's load line reads them.
+- Docs: 05, 10, 12 (the controller rule and the count rebase), 13 (pointer to 14), 14 and 15 (status, as built), `INSTALL.md` (the gear popover, "turn it on once after updating", the several-sources rule) and `RELEASE-NOTES.md`.
+
+**Commands run.**
+
+| Command | Exit | Result |
+|---|---|---|
+| `cmake --build out/core --config Release`, `ctest --test-dir out/core -C Release` | 0 | 22/22; `test_transport_follow` 39 cases, `test_panel_model` 27 cases |
+| `cmake --build out/core --config Debug`, `ctest --test-dir out/core -C Debug` | 0 | 22/22 |
+| `cmake --build --preset windows-x64-local` (adapters/obs) | 0 | All three modules at /W4 /WX, first try |
+| `dumpbin /dependents` on the three DLLs | 0 | `patient-zero-obs`: obs.dll and system/CRT only (no Qt, no frontend API). Follow: + obs-frontend-api. Panel: + Qt6Core/Gui/Widgets |
+| PowerShell parser on the two trial scripts, `Setup-PatientZero.ps1` and the setup test | 0 | No parse errors. The two `user.ini` regexes were tried on a sample |
+| `Test-SetupPatientZero.ps1` (synthetic packages), pwsh and Windows PowerShell | 0 | PASS, including the new case 14 checks |
+
+**Not run.**
+- `Invoke-M9PanelTrial.ps1` and `Invoke-M8SplitTrial.ps1` open OBS windows (owner's constraint). Nothing of the new dock has been seen in OBS: the popover's placement, painting, HiDPI and light theme are unverified. The companion's user-config read and write, the chooser in OBS, and the controller UUID are verified only by unit tests and the build.
+- `New-ReleaseStage.ps1` needs a committed revision; `Test-SetupPatientZero.ps1 -Package` and the install wait for it.
+
+**Next.** On the owner's word: commit, then run `pwsh tools/scripts/Invoke-M9PanelTrial.ps1` and `pwsh tools/scripts/Invoke-M8SplitTrial.ps1` on both portable hosts while the screen is free, then stage and install. The owner trial adds two sources in Program, a scene switch mid-take, an export with split on, and follow switched off mid-take ([15 · Order and checks](../docs/15-r9-master-plan.md#order-and-checks)).
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome

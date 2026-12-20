@@ -224,7 +224,7 @@ Check 'ProgramData folder untouched' (-not (Test-Path "$obsDir\patient-zero-obs"
 $r = Run $pkgB @('-SkipVst3', '-PortableObs', $port, '-Action', 'Uninstall') -ObsScan "$port\obs-plugins\64bit;$port\data\obs-plugins"
 Check 'portable uninstall' ($r.Code -eq 0 -and -not (Test-Path "$port\obs-plugins\64bit\patient-zero-obs.dll") -and -not (Test-Path "$port\data\obs-plugins\patient-zero-obs"))
 
-Write-Host '14. -Follow installs the companion; a plain install leaves it alone; uninstall removes it'
+Write-Host '14. -Follow installs the companion and the dock; a plain install leaves them alone; uninstall removes them'
 $folBin = "$obsDir\patient-zero-follow\bin\64bit\patient-zero-follow.dll"
 $r = Run $pkgB @()
 Check 'plain install: exit 0, no companion' ($r.Code -eq 0 -and -not (Test-Path $folBin))
@@ -232,6 +232,7 @@ $r = Run $pkgB @('-Follow')
 Check 'exit 0' ($r.Code -eq 0)
 Check 'companion installed and matches' ((Test-Path $folBin) -and (Hash $folBin) -eq (Hash "$pkgB\obs\patient-zero-follow\bin\64bit\patient-zero-follow.dll"))
 Check 'manifest lists the companion' ((Get-Content "$state\installed.json" -Raw) -match 'patient-zero-follow')
+Check '-Follow also installs the dock (R9)' (Test-Path "$obsDir\patient-zero-panel\bin\64bit\patient-zero-panel.dll")
 $r = Run $pkgB @()
 Check 'plain reinstall keeps the companion, no other-copy prompt' ($r.Code -eq 0 -and (Test-Path $folBin))
 $r = Run $pkgB @('-Follow', '-SkipObs')
@@ -242,7 +243,7 @@ Check 'uninstall removes the companion' ($r.Code -eq 0 -and -not (Test-Path "$ob
 $port2 = Join-Path $Root 'obs-portable2'
 New-Item -ItemType Directory -Force "$port2\bin\64bit" | Out-Null
 $r = Run $pkgB @('-SkipVst3', '-Follow', '-PortableObs', $port2) -ObsScan "$port2\obs-plugins\64bit;$port2\data\obs-plugins"
-Check 'portable: companion DLL in obs-plugins\64bit' ($r.Code -eq 0 -and (Test-Path "$port2\obs-plugins\64bit\patient-zero-follow.dll"))
+Check 'portable: companion and dock DLLs in obs-plugins\64bit' ($r.Code -eq 0 -and (Test-Path "$port2\obs-plugins\64bit\patient-zero-follow.dll") -and (Test-Path "$port2\obs-plugins\64bit\patient-zero-panel.dll"))
 $r = Run $pkgB @('-SkipVst3', '-PortableObs', $port2, '-Action', 'Uninstall') -ObsScan "$port2\obs-plugins\64bit;$port2\data\obs-plugins"
 Check 'portable uninstall removes the companion' ($r.Code -eq 0 -and -not (Test-Path "$port2\obs-plugins\64bit\patient-zero-follow.dll"))
 

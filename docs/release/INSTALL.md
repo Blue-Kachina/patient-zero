@@ -45,16 +45,18 @@ Get-FileHash .\vst3\patient-zero.vst3\Contents\x86_64-win\patient-zero.vst3, .\o
 
 ## Optional: OBS recording follows the Cubase transport
 
-Needs the `patient-zero-follow` module (`Install-WithFollow.cmd`, or `Install-Full.cmd` for the dock as well). Restart OBS after installing.
+Needs the `patient-zero-follow` module and the Patient Zero dock (`Install-WithFollow.cmd` or `Install-Full.cmd`; both install the two). Restart OBS after installing.
 
-**Start and stop with Cubase.** Open the Patient Zero source's **Properties**, or the **Patient Zero** dock (**View → Docks → Patient Zero**). Tick **Start and stop OBS recording with the Cubase transport**.
+**Start and stop with Cubase.** Open the **Patient Zero** dock (**View → Docks → Patient Zero**), click the **gear** at its top right, and turn on **Start and stop OBS recording with the Cubase transport**. The setting applies to every Patient Zero source and stays on across OBS restarts. A red dot on the gear shows it is on.
+
+**Updating from an earlier build:** the setting used to be a tick box in each source's properties. That tick is not carried over, so turn the switch on once in the dock after updating.
 - Cubase Play or Record starts an OBS recording, using OBS's own recording settings. Stop ends it 1.5 s later.
-- Only one Patient Zero source in the current scene may have this ticked. With two, nothing happens and the dock says so.
+- OBS follows the Patient Zero sources that are in the scene showing in Program. With several, it follows one of them (the dock marks its row **FOLLOWED**); they all hear the same Cubase. If two disagree for more than a second (for example, two different DAWs), nothing happens and the dock says **SOURCES DISAGREE**.
 - A recording you start or stop yourself is never stopped or restarted against you.
-- **A real-time export in Cubase counts as playback** and starts a recording. Offline export does not. Untick the box before a real-time export you don't want recorded.
+- **A real-time export in Cubase counts as playback** and starts a recording. Offline export does not. Turn the switch off before a real-time export you don't want recorded.
 - OBS needs about 0.5–1.5 s to get its encoder going, so the first moment after Play is not in the file. Turn on Cubase **Transport → Pre-roll** (about 1.5 s or more), or start playback a bar early.
 
-**One file each time Cubase plays (for example, one file per range of a multi-range real-time export).** Also tick **New file each time Cubase plays**. OBS then starts a new file whenever Cubase plays again during a take, without stopping the recording. OBS must be set up for this; otherwise the take stays in one file:
+**One file each time Cubase plays (for example, one file per range of a multi-range real-time export).** In the same popover, also turn on **New file each time Cubase plays**. OBS then starts a new file whenever Cubase plays again during a take, without stopping the recording. OBS must be set up for this; otherwise the take stays in one file:
 
 1. **Settings → Output**, set **Output Mode** to **Advanced**.
 2. **Recording** tab:
@@ -63,7 +65,7 @@ Needs the `patient-zero-follow` module (`Install-WithFollow.cmd`, or `Install-Fu
 3. **Keyframe Interval: 1 s.** OBS can only start a new file at a video keyframe. With the default (0 = auto) a new file can begin several seconds after Cubase plays. Set it under the encoder settings on the Recording tab. If the Recording tab's **Video Encoder** is **(Use stream encoder)**, set it on the **Streaming** tab instead.
 4. In Cubase, turn on **Pre-roll** (about 1.5 s or more). A new file starts up to about 1 s after Cubase plays again, so the pre-roll keeps the music from being cut.
 
-The dock shows an amber line, **OBS WON'T SPLIT**, while steps 1–2 are not done. If you miss it, the OBS log (**Help → Log Files → View Current Log**) says `OBS did not split the file` once. Files are named by OBS's own file-name format, not by Cubase markers. No new file is started within 2 s of the previous one.
+Under the switches the popover says what OBS needs; the line turns amber while both switches are on and steps 1–2 are not done. If you miss it, the OBS log (**Help → Log Files → View Current Log**) says `OBS did not split the file` once. Files are named by OBS's own file-name format, not by Cubase markers. No new file is started within 2 s of the previous one.
 
 ## Upgrade from a pre-0.1.0 test build (StreamBridge)
 

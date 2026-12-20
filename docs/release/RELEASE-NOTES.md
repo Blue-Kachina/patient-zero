@@ -13,8 +13,10 @@ no network access and no telemetry.
 
 ## Optional modules in this build
 
-- **Patient Zero Follow** (`patient-zero-follow.dll`, GPL-2.0, opt-in per source). OBS recording starts when Cubase plays and stops 1.5 s after Cubase stops. Optionally it starts **a new file each time Cubase plays**, for example one file per range of a multi-range real-time export. That needs Advanced output with manual file splitting and a 1 s keyframe interval in OBS; see INSTALL.md.
-- **Patient Zero dock** (`patient-zero-panel.dll`, GPL-2.0, **View → Docks → Patient Zero**). Choose the output vector, see what OBS hears, and switch both follow options. It warns when OBS is not set up to split files.
+- **Patient Zero Follow** (`patient-zero-follow.dll`, GPL-2.0, opt-in for all sources at once, in the dock's gear popover). OBS recording starts when Cubase plays and stops 1.5 s after Cubase stops. Optionally it starts **a new file each time Cubase plays**, for example one file per range of a multi-range real-time export. That needs Advanced output with manual file splitting and a 1 s keyframe interval in OBS; see INSTALL.md.
+- **Patient Zero dock** (`patient-zero-panel.dll`, GPL-2.0, **View → Docks → Patient Zero**). Lists every Patient Zero source: open a row to choose its output vector and see what OBS hears. The gear holds both recording options and warns when OBS is not set up to split files. Installing Follow installs the dock too.
+
+**Changed in this build (R9):** the recording options moved from each source's properties to the dock and now apply to every source. They start off after updating; turn them on once in the dock.
 
 The audio source does not need either module and does not link the OBS frontend or Qt.
 

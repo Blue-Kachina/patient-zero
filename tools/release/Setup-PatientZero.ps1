@@ -20,8 +20,9 @@
        module to %ProgramData%\obs-studio\plugins (all users; needs administrator once), or with
        -PortableObs into a portable OBS folder's obs-plugins\64bit and data\obs-plugins.
        With -Follow (Install-WithFollow.cmd) it also installs the optional patient-zero-follow
-       companion (docs/12): OBS recording follows the Cubase transport, opt-in per source.
-       With -Panel it also installs the optional patient-zero-panel dock (docs/13): View > Docks >
+       companion (docs/12): OBS recording follows the Cubase transport. Since R9 (docs/15) the
+       follow settings live in the Patient Zero dock, so -Follow also installs the dock.
+       With -Panel it installs the optional patient-zero-panel dock (docs/13, docs/14): View > Docks >
        Patient Zero in OBS. Install-Full.cmd installs both.
     6. Verifies the installed bytes and writes %LOCALAPPDATA%\PatientZero\installed.json.
   If any step fails after the backup, it puts the previous files back.
@@ -116,6 +117,8 @@ $doObs = -not $SkipObs
 if (-not ($doVst3 -or $doObs)) { Stop-Script 1 'Nothing to do: both -SkipVst3 and -SkipObs were given.' }
 if ($Follow -and -not $doObs) { Stop-Script 1 '-Follow installs an OBS module; it cannot be combined with -SkipObs.' }
 if ($Panel -and -not $doObs) { Stop-Script 1 '-Panel installs an OBS module; it cannot be combined with -SkipObs.' }
+# R9 (docs/15): the dock is the only place to turn follow on, so the companion brings it along.
+if ($Follow) { $Panel = [switch]$true }
 
 # ---- helpers ---------------------------------------------------------------------------------
 function Assert-Own([string]$Path) {
@@ -424,11 +427,12 @@ function Invoke-Install {
     Say 'Next: start Cubase and let it scan. In OBS, Settings > Audio must be 44.1 kHz or 48 kHz, Stereo'
     Say '(restart OBS after changing it). Then add Sources > + > Patient Zero with the same output vector.'
     if ($Follow) {
-        Say 'Follow companion installed: in the Patient Zero source properties tick "Start and stop OBS recording'
-        Say 'with the Cubase transport". A real-time export in Cubase also starts a recording; offline export does not.'
+        Say 'Follow companion installed: in OBS open View > Docks > Patient Zero, click the gear and turn on "Start and'
+        Say 'stop OBS recording with the Cubase transport". It applies to every Patient Zero source and starts off.'
+        Say 'A real-time export in Cubase also starts a recording; offline export does not.'
     }
     if ($Panel) {
-        Say 'Panel installed: in OBS open View > Docks > Patient Zero. It shows and sets the selected source.'
+        Say 'Panel installed: in OBS open View > Docks > Patient Zero. It lists every Patient Zero source.'
     }
     Say 'To undo this install, run Restore.cmd. To remove Patient Zero, run Uninstall.cmd.'
 }

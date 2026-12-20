@@ -8,6 +8,7 @@
 //    OBS recording start or stop. The adapter feeds it frontend events and executes its actions.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "sb/protocol.hpp"
@@ -65,7 +66,7 @@ enum class Reason : std::uint8_t {
     stop_timed_out,      // no action: OBS never reported the requested stop; may retry
     manual_stop,         // no action: a recording stopped that we did not stop; waits for Cubase stop
     released,            // no action: following turned off or the source went away; ownership dropped
-    conflict,            // no action: two or more sources follow the transport
+    conflict,            // no action: sources in Program disagree about the transport
     split_replay,        // split: Cubase played again during an owned take (split_on_replay)
     split_refused,       // no action: OBS refused the split (manual file splitting is off)
 };
@@ -82,16 +83,61 @@ struct FollowSettings {
 };
 
 enum class Control : std::uint8_t {
-    none,      // no source follows the transport
-    one,       // exactly one source follows: `snapshot` is its transport
-    conflict,  // two or more sources follow: do nothing (fail closed)
+    none,      // following is off
+    one,       // following: `snapshot` is the controlling source's transport (unknown if none)
+    conflict,  // sources in Program disagree about the transport: do nothing (fail closed)
 };
 
 struct FollowInput {
     std::uint64_t now_ns = 0;
     Control control = Control::none;
     TransportSnapshot snapshot{};
-    bool split_on_replay = false;  // the controlling source's "new file each time Cubase plays"
+    bool split_on_replay = false;  // global "new file each time Cubase plays" (R9)
+    // R9: changes whenever the controlling source changes. The transition count is per sender,
+    // so on a new epoch the machine takes the new count as its baseline and does not act on it.
+    std::uint64_t controller_epoch = 0;
+};
+
+// ---- Controller choice (R9, docs/15 Step A2) ------------------------------------------------
+// With follow set OBS-wide, every Patient Zero source in Program is a candidate. The chooser keeps
+// one controlling source, by key, while it stays a candidate with a known transport. Otherwise it
+// takes the first candidate with a known transport; with none known it keeps the current one (or
+// takes the first). Two known candidates that disagree for longer than disagree_ns fail closed.
+
+struct Candidate {
+    std::uint64_t key = 0;         // stable per source (the adapter hashes the source UUID); 0 is not valid
+    TransportSnapshot snapshot{};
+};
+
+struct Choice {
+    Control control = Control::none;
+    TransportSnapshot snapshot{};
+    std::uint64_t key = 0;         // controlling source, 0 if none
+    std::uint64_t epoch = 0;       // bumped whenever `key` changes
+};
+
+class ControllerChooser {
+public:
+    static constexpr std::uint64_t kDefaultDisagreeNs = 1'000'000'000;
+    explicit ControllerChooser(std::uint64_t disagree_ns = kDefaultDisagreeNs) noexcept
+        : disagree_ns_(disagree_ns) {}
+
+    // `list` holds `n` candidates in a stable order (the adapter sorts by source name).
+    [[nodiscard]] Choice choose(bool follow_on, const Candidate* list, std::size_t n,
+                                std::uint64_t now_ns) noexcept;
+
+private:
+    void set_key(std::uint64_t key) noexcept {
+        if (key != key_) {
+            key_ = key;
+            ++epoch_;
+        }
+    }
+    std::uint64_t disagree_ns_;
+    std::uint64_t key_ = 0;
+    std::uint64_t epoch_ = 0;
+    bool disagreeing_ = false;
+    std::uint64_t disagree_since_ = 0;
 };
 
 struct Decision {
@@ -155,6 +201,7 @@ private:
     bool conflict_logged_ = false;
     Transport last_state_ = Transport::unknown;
     std::uint64_t last_count_ = 0;
+    std::uint64_t epoch_ = 0;             // controller epoch of the last snapshot acted on
     Control last_control_ = Control::none;
 };
 

@@ -2,6 +2,8 @@
 
 [Decision R7](01-product.md#decision-log--revisions) / [OBS source](05-obs.md) / [Transport follow](12-transport-follow.md) / [Build](07-build.md)
 
+**Superseded in layout by [14](14-obs-dock-list.md) (R9, Session 27):** the dock now lists every source as an expanding row and holds the recording settings in a gear popover. This chapter still describes the platform choices, the module, the threading and the unload order, which R9 kept.
+
 **Status: built 2026-12-20 (Session 23). Steps 0–6 done; the isolated trial `tools/scripts/Invoke-M9PanelTrial.ps1` passed 18/18 on portable OBS 33.0.3 and 33.1.0-beta1 (both run Qt 6.11.1; the panel is built against Qt 6.8.3). Step 7, the owner's trial on the real OBS, is pending.** See [As built](#as-built) for where the build differs from this plan. It plans the Specimen-style OBS panel drawn on the design canvas ("OBS side · receiver" row: source panel, native properties, 12 receiver states) and adds the transport-follow controls that were built after the mock-up (M8).
 
 ## What OBS allows

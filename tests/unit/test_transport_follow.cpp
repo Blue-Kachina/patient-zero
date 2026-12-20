@@ -2,6 +2,8 @@
 // M8 (docs/12): TransportReader word/age/regression rules and the TransportFollow table.
 #include "sb/transport_follow.hpp"
 
+#include <initializer_list>
+
 #include "sbtest.hpp"
 
 using namespace sb;
@@ -19,10 +21,11 @@ TransportSnapshot unknown() { return {}; }
 struct Rig {
     TransportFollow f;
     std::uint64_t now = 1'000 * kMs;
-    bool split = false;  // the controlling source's "new file each time Cubase plays"
+    bool split = false;  // global "new file each time Cubase plays"
+    std::uint64_t epoch = 0;  // controller epoch (R9)
     Decision step(TransportSnapshot s, std::uint64_t dt_ms = 16, Control c = Control::one) {
         now += dt_ms * kMs;
-        return f.tick({now, c, s, split});
+        return f.tick({now, c, s, split, epoch});
     }
     // Runs `ms` of ticks and counts the actions of one kind.
     int count(TransportSnapshot s, std::uint64_t ms, Action a) {
@@ -438,4 +441,116 @@ SB_TEST(refused_split_is_reported_once) {
     r.f.on_split_result(false);
     SB_CHECK(r.step(playing(5)).reason == Reason::none);    // but logs only once
     SB_CHECK(r.f.recording() && r.f.owned());
+}
+
+// ---- R9: controller choice and count rebase ----------------------------------------------
+
+namespace {
+struct Pick {
+    ControllerChooser c;
+    std::uint64_t now = 1'000 * kMs;
+    Choice at(std::uint64_t dt_ms, std::initializer_list<Candidate> list, bool follow = true) {
+        now += dt_ms * kMs;
+        return c.choose(follow, list.begin(), list.size(), now);
+    }
+};
+}  // namespace
+
+SB_TEST(chooser_follow_off_is_none) {
+    Pick p;
+    const Choice c = p.at(16, {{1, playing()}}, false);
+    SB_CHECK(c.control == Control::none);
+    SB_CHECK_EQ(c.key, std::uint64_t{0});
+}
+
+SB_TEST(chooser_no_candidates_follows_with_unknown) {
+    Pick p;
+    const Choice c = p.at(16, {});
+    SB_CHECK(c.control == Control::one);
+    SB_CHECK(c.snapshot.state == Transport::unknown);
+    SB_CHECK_EQ(c.key, std::uint64_t{0});
+}
+
+SB_TEST(chooser_one_source) {
+    Pick p;
+    const Choice c = p.at(16, {{7, playing(3)}});
+    SB_CHECK(c.control == Control::one);
+    SB_CHECK_EQ(c.key, std::uint64_t{7});
+    SB_CHECK_EQ(c.snapshot.count, std::uint64_t{3});
+}
+
+SB_TEST(chooser_two_agreeing_sources_never_conflict) {
+    Pick p;
+    Choice c{};
+    for (int i = 0; i < 200; ++i) c = p.at(16, {{1, playing(1)}, {2, playing(9)}});
+    SB_CHECK(c.control == Control::one);
+    SB_CHECK_EQ(c.key, std::uint64_t{1});
+}
+
+SB_TEST(chooser_prefers_a_known_transport_and_keeps_it) {
+    Pick p;
+    Choice c = p.at(16, {{1, unknown()}, {2, stopped()}});
+    SB_CHECK_EQ(c.key, std::uint64_t{2});
+    const std::uint64_t e = c.epoch;
+    // Source 1 becomes known too: the controller stays source 2 (sticky), no new epoch.
+    c = p.at(16, {{1, stopped()}, {2, stopped()}});
+    SB_CHECK_EQ(c.key, std::uint64_t{2});
+    SB_CHECK_EQ(c.epoch, e);
+}
+
+SB_TEST(chooser_hands_over_when_the_controller_leaves_or_goes_unknown) {
+    Pick p;
+    Choice c = p.at(16, {{1, playing()}, {2, playing()}});
+    SB_CHECK_EQ(c.key, std::uint64_t{1});
+    const std::uint64_t e = c.epoch;
+    c = p.at(16, {{2, playing()}});  // source 1 left Program
+    SB_CHECK_EQ(c.key, std::uint64_t{2});
+    SB_CHECK(c.epoch != e);
+    c = p.at(16, {{1, stopped()}, {2, unknown()}});  // source 2 went unknown (silence suspend)
+    SB_CHECK_EQ(c.key, std::uint64_t{1});
+    SB_CHECK(c.snapshot.state == Transport::stopped);
+}
+
+SB_TEST(chooser_keeps_an_unknown_controller_when_none_is_known) {
+    Pick p;
+    Choice c = p.at(16, {{1, playing()}, {2, unknown()}});
+    SB_CHECK_EQ(c.key, std::uint64_t{1});
+    const std::uint64_t e = c.epoch;
+    c = p.at(16, {{1, unknown()}, {2, unknown()}});  // export restart: everyone unknown
+    SB_CHECK_EQ(c.key, std::uint64_t{1});
+    SB_CHECK_EQ(c.epoch, e);
+    SB_CHECK(c.snapshot.state == Transport::unknown);
+}
+
+SB_TEST(chooser_short_disagreement_is_not_a_conflict) {
+    Pick p;
+    Choice c = p.at(16, {{1, playing()}, {2, stopped()}});
+    for (int i = 0; i < 31; ++i) c = p.at(16, {{1, playing()}, {2, stopped()}});  // ~0.5 s
+    SB_CHECK(c.control == Control::one);
+    SB_CHECK_EQ(c.key, std::uint64_t{1});
+    c = p.at(16, {{1, playing()}, {2, playing()}});  // they agree again: the window resets
+    for (int i = 0; i < 40; ++i) c = p.at(16, {{1, playing()}, {2, stopped()}});  // ~0.64 s
+    SB_CHECK(c.control == Control::one);
+}
+
+SB_TEST(chooser_long_disagreement_fails_closed) {
+    Pick p;
+    Choice c{};
+    for (int i = 0; i < 94; ++i) c = p.at(16, {{1, playing()}, {2, stopped()}});  // ~1.5 s
+    SB_CHECK(c.control == Control::conflict);
+    c = p.at(16, {{1, playing()}, {2, unknown()}});  // an unknown never disagrees
+    SB_CHECK(c.control == Control::one);
+}
+
+SB_TEST(new_controller_count_is_a_baseline_not_a_play) {
+    Rig r;
+    r.run(stopped(2), 100);
+    r.epoch = 1;  // the controller changes to a sender whose count is 40 higher
+    const Decision d = r.step(stopped(42));
+    SB_CHECK(d.action == Action::none);
+    SB_CHECK(!r.f.start_pending());
+    // A real short tap on the new controller still starts a take.
+    const Decision tap = r.step(stopped(44));
+    SB_CHECK(tap.action == Action::start);
+    SB_CHECK(tap.reason == Reason::started_short_take);
 }
