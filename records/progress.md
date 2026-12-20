@@ -1047,6 +1047,17 @@ The owner tested the installed `408a9b1` release live and reported it works ("It
 
 **Next.** Owner decides whether to stage and install; then the owner's export trial.
 
+### Session 24b · 20 December 2026 · R8 release staged and installed
+
+| Command | Exit | Result |
+|---|---|---|
+| `git commit` | 0 | `ce0bb90` (R8) |
+| `tools/scripts/New-ReleaseStage.ps1` | 0 | Clean build of `ce0bb90`; validator 2/2; `patient-zero-obs.dll` imports only `obs.dll` among OBS DLLs; the staged locale has `FollowSplit` |
+| `Test-SetupPatientZero.ps1 -Package out\release\patient-zero-0.1.0-win-x64`, both shells | 0 | PASS |
+| `Setup-PatientZero.ps1 -Action Install -Follow -Panel -DryRun`, then without `-DryRun` (owner's request; Cubase and OBS closed) | 0 | 8 files verified. VST3 bundle, OBS module, companion and panel installed; installed hashes match the package. The previous install (`d6cb30e`) is in the `%LOCALAPPDATA%\PatientZero\backup` install backup |
+
+**Next.** Owner: set OBS to Advanced output, manual file splitting and 1 s keyframes ([10](../docs/10-operations.md)). Tick **New file each time Cubase plays** and repeat the multi-range real-time export. Claude reads the log and the MKV timestamps.
+
 ### Add an entry per implementation session
 
 - Date, commit, milestone and intended outcome
